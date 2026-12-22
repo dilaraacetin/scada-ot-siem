@@ -1,0 +1,43 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+      - "5514:5514/udp"
+    environment:
+      OT_SIEM_CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000","http://localhost"]'
+      OT_SIEM_ADMIN_API_KEY: ${OT_SIEM_ADMIN_API_KEY:-dev-admin-key-change-me}
+      OT_SIEM_ANALYST_API_KEY: ${OT_SIEM_ANALYST_API_KEY:-dev-analyst-key-change-me}
+      OT_SIEM_PROJECT_MODE: ${OT_SIEM_PROJECT_MODE:-remote}
+    volumes:
+      - siem_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Optional PostgreSQL profile: docker compose --profile postgres up
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: ot_siem
+      POSTGRES_USER: ot_siem
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ot_siem_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+volumes:
+  siem_data:
+  pg_data:
