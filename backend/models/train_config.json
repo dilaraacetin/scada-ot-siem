@@ -1,0 +1,49 @@
+{
+  "seed": 42,
+  "generator": "realistic",
+  "minutes": 3000,
+  "split": {
+    "train": [
+      0,
+      1800
+    ],
+    "val": [
+      1815,
+      2415
+    ],
+    "test": [
+      2430,
+      3000
+    ],
+    "gap": 15
+  },
+  "normalization": {
+    "transform": "log1p_robust_minmax",
+    "q_low": 1.0,
+    "q_high": 99.0,
+    "fitted_on": "train slice only",
+    "channel_health": {
+      "n_channels": 224,
+      "dead": 1,
+      "saturated": 140,
+      "binary": 74
+    }
+  },
+  "models": {
+    "gdn": {
+      "cfg": {
+        "win": 15,
+        "emb": 48,
+        "topk": 15,
+        "lr": 0.002,
+        "epochs": 25,
+        "batch_size": 64,
+        "patience": 8
+      },
+      "best_val": 0.017495383742528084,
+      "epochs_ran": 25,
+      "initial_val": 0.020830132261428057,
+      "seconds": 23.61
+    }
+  }
+}
