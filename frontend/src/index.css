@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+:root {
+  --siem-crimson: #F9103A;
+  --siem-coral: #F96246;
+  --siem-cream: #FFEBB9;
+  --siem-bg: #090B11;
+  --siem-surface: #101218;
+  --siem-surface-2: #151821;
+  --siem-text: #F4F6FA;
+  --siem-muted: #9BA3B6;
+  --siem-border: rgba(244, 246, 250, 0.10);
+}
+
+@layer base {
+  body {
+    background-color: var(--siem-bg);
+    color: var(--siem-text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #090B11;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232734;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #363C4E;
+  }
+}
+
+.siem-card {
+  background: linear-gradient(180deg, rgba(21, 24, 33, 0.92) 0%, rgba(14, 16, 23, 0.96) 100%);
+  border: 1px solid var(--siem-border);
+  border-radius: 14px;
+}
+
+.siem-card-soft {
+  background: rgba(16, 18, 25, 0.85);
+  border: 1px solid rgba(244, 246, 250, 0.06);
+  border-radius: 12px;
+}
