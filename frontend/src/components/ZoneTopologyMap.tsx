@@ -1,19 +1,14 @@
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import type { DeviceRecord, IncidentRecord, ModelName } from "../api/types";
+import type { DeviceRecord, IncidentRecord } from "../api/types";
 import { formatHits } from "../utils/format";
 import { InfoTip } from "./InfoTip";
 
 interface Props {
   devices: DeviceRecord[];
   incidents: IncidentRecord[];
-  activeModel: ModelName;
-  totalScores: number;
   calibrationMode: boolean;
-  calibrationTarget: number;
-  wsConnected: boolean;
-  streamPaused: boolean;
   onOpenZoneAssets?: (zone: string) => void;
   onInspectIncident?: (incidentId: number) => void;
 }
@@ -55,12 +50,7 @@ const HEAT_SEGMENTS = [
 export function ZoneTopologyMap({
   devices,
   incidents,
-  activeModel,
-  totalScores,
   calibrationMode,
-  calibrationTarget,
-  wsConnected,
-  streamPaused,
   onOpenZoneAssets,
   onInspectIncident,
 }: Props) {
@@ -156,13 +146,13 @@ export function ZoneTopologyMap({
       <div className="relative mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="inline-flex items-center gap-1.5 text-[15px] font-medium text-[#F4F6FA]">
-            OT Zone Activity
-            <InfoTip text="Click any IEC 62443 Zone on the map or table to inspect its PLC/Switch/HMI assets and correlated incidents in place." />
+            OT Zone Topology
+            <InfoTip text="Click any IEC 62443 Zone on the map or table to inspect its PLC/Switch/HMI assets and open incidents in place." />
           </h3>
           <select
             value={selectedZone}
             onChange={(e) => setSelectedZone(e.target.value)}
-            className="rounded-lg border border-white/10 bg-[#0D1017] px-3 py-1.5 text-xs text-[#D6DBE6] focus:border-[#F96246] focus:outline-none"
+            className="rounded-lg border border-white/10 bg-[#0D1017] px-3 py-1.5 text-xs text-[#D6DBE6] focus:border-[#38BDF8] focus:outline-none"
           >
             <option value="ALL">All IEC 62443 Zones (7)</option>
             {ZONE_LAYOUT.map((z) => (
@@ -171,43 +161,6 @@ export function ZoneTopologyMap({
               </option>
             ))}
           </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-white/10 bg-[#0D1017] p-0.5 text-[11px]">
-            <span className="rounded-md bg-white/10 px-2.5 py-1 font-medium uppercase text-[#F4F6FA]">
-              {activeModel}
-            </span>
-            <span className="px-2.5 py-1 text-[#A3ABBD]">
-              {calibrationMode ? `${totalScores}/${calibrationTarget} cal` : `${totalScores} windows`}
-            </span>
-          </div>
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0D1017] px-3 py-1.5 text-[11px] text-[#E4E8F0]">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                streamPaused
-                  ? "bg-[#FFEBB9]"
-                  : totalScores === 0
-                    ? "bg-[#EAB308]"
-                    : calibrationMode
-                      ? "bg-[#38BDF8]"
-                      : wsConnected
-                        ? "bg-[#22C55E] shadow-[0_0_8px_#22C55E]"
-                        : "bg-[#8E96AA]"
-              }`}
-            />
-            {streamPaused
-              ? "Stream Paused"
-              : totalScores === 0
-                ? wsConnected
-                  ? "Connected · No Data"
-                  : "Waiting for Data"
-                : calibrationMode
-                  ? "Calibrating"
-                  : wsConnected
-                    ? "Monitoring Live"
-                    : "Polling"}
-          </div>
         </div>
       </div>
 
