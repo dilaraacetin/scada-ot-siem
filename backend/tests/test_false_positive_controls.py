@@ -57,6 +57,14 @@ def test_ensemble_two_of_three_consensus_and_xai() -> None:
 
 def test_fp_triage_creates_suppression_rule_and_maintenance_mute_blocks_alerts(tmp_path: Path) -> None:
     with _make_client(tmp_path) as client:
+        # Simulation must be blocked (409) while baseline calibration mode is active
+        blocked_sim = client.post(
+            "/api/v1/anomaly/simulate",
+            json={"attack_type": "Modbus Write Command Anomaly", "severity": 1.0, "duration": 2},
+            headers=ADMIN_HEADERS,
+        )
+        assert blocked_sim.status_code == 409
+
         # Configure ensemble / tranad monitoring with low threshold
         client.post(
             "/api/v1/anomaly/config",
@@ -71,7 +79,9 @@ def test_fp_triage_creates_suppression_rule_and_maintenance_mute_blocks_alerts(t
             headers=ADMIN_HEADERS,
         )
         assert sim1.status_code == 200
-        incs = client.get("/api/v1/incidents", headers=ANALYST_HEADERS).json()["items"]
+        inc_payload = client.get("/api/v1/incidents", headers=ANALYST_HEADERS).json()
+        assert inc_payload["status_counts"]["OPEN"] == 1
+        incs = inc_payload["items"]
         assert len(incs) == 1
         inc = incs[0]
         assert inc["is_simulated"] is True

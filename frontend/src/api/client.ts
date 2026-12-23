@@ -81,10 +81,15 @@ export class SiemApiClient {
     return this.request<ScorePoint[]>(`/api/v1/anomaly/recent?${params}`);
   }
 
-  getIncidents(status?: string, limit = 50): Promise<{ total: number; items: IncidentRecord[] }> {
+  getIncidents(
+    status?: string,
+    limit = 50
+  ): Promise<{ total: number; status_counts?: Record<string, number>; items: IncidentRecord[] }> {
     const params = new URLSearchParams({ limit: String(limit) });
     if (status && status !== "ALL") params.set("status", status);
-    return this.request<{ total: number; items: IncidentRecord[] }>(`/api/v1/incidents?${params}`);
+    return this.request<{ total: number; status_counts?: Record<string, number>; items: IncidentRecord[] }>(
+      `/api/v1/incidents?${params}`
+    );
   }
 
   triageIncident(

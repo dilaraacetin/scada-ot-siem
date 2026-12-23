@@ -74,6 +74,13 @@ def correlate_or_create_incident(
         if score > active.peak_score:
             active.peak_score = score
             active.xai_json = json.dumps(xai_payload, ensure_ascii=False)
+            # Keep title & MITRE aligned with peak-score XAI attribution so headline matches root cause
+            if attack_type and attack_type != "Unclassified OT Anomaly":
+                active.attack_type = attack_type
+                active.protocol = protocol
+                active.mitre_id = mitre.technique_id
+                active.mitre_name = mitre.technique_name
+                active.mitre_tactic = mitre.tactic
         if _SEVERITY_RANK.get(severity.upper(), 0) > _SEVERITY_RANK.get(active.severity.upper(), 0):
             active.severity = severity.upper()
         if active.attack_type == "Unclassified OT Anomaly" and attack_type != "Unclassified OT Anomaly":

@@ -114,6 +114,7 @@ class DetectionService:
         mitre = lookup_mitre(attack_type) if attack_type != "-" else lookup_mitre(None)
         xai["hysteresis_reason"] = decision.reason
         xai["is_simulated"] = is_simulated
+        xai["attribution_source"] = "scenario" if active_scenario is not None else "feature_rule"
         xai["mitre"] = {
             "id": mitre.technique_id,
             "name": mitre.technique_name,
@@ -139,11 +140,12 @@ class DetectionService:
                 xai["suppressed_by_rule"] = serialize_rule(suppressed_rule)
                 xai["hysteresis_reason"] = f"suppressed:{suppressed_rule.rule_type}"
 
+        wall_now = datetime.utcnow()
         if alert_triggered:
             inc, created = correlate_or_create_incident(
                 db,
                 model=model,
-                timestamp=data_ts,
+                timestamp=wall_now,
                 score=inf.score,
                 threshold=threshold,
                 severity=xai["risk_level"],
@@ -173,7 +175,7 @@ class DetectionService:
 
         rec = AnomalyScoreRecord(
             data_timestamp=data_ts,
-            wall_timestamp=datetime.utcnow(),
+            wall_timestamp=wall_now,
             model=model,
             score=inf.score,
             threshold=threshold,

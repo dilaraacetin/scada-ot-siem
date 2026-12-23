@@ -207,16 +207,23 @@ export function SettingsPage({
           </div>
 
           <button
-            disabled={!isAdmin}
+            disabled={!isAdmin || (status?.total_scores ?? 0) < 30}
+            title={
+              (status?.total_scores ?? 0) < 30
+                ? "At least 30 baseline windows must be collected before manual calibration"
+                : "Compute and apply threshold from collected baseline windows"
+            }
             onClick={() =>
               runAction(
                 () => client.calibrate({ model, pct, method: calMethod, apply: true }),
                 `Applied ${calMethod} calibration to ${model.toUpperCase()}.`
               )
             }
-            className="rounded-lg border border-[#FFEBB9]/40 bg-[#FFEBB9]/10 px-4 py-2 text-xs font-semibold text-[#FFEBB9] transition hover:bg-[#FFEBB9]/20 disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-4 py-2 text-xs font-semibold text-[#E0F2FE] transition hover:bg-[#38BDF8]/22 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Calibrate &amp; Apply Threshold Now
+            {(status?.total_scores ?? 0) < 30
+              ? `Collect ≥ 30 Windows First (${status?.total_scores ?? 0}/30)`
+              : "Calibrate & Apply Threshold Now"}
           </button>
         </div>
       </div>

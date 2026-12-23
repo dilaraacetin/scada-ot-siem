@@ -9,6 +9,7 @@ import type {
   SuppressionRule,
   SyslogRecord,
 } from "../api/types";
+import { InfoTip } from "../components/InfoTip";
 import { formatHits, formatRelativeTime, formatStatusLabel, parseUtcIso } from "../utils/format";
 import { formatZoneFull, formatZoneShort } from "../utils/otGlossary";
 
@@ -18,6 +19,7 @@ interface Props {
   incidents: IncidentRecord[];
   syslog: SyslogRecord[];
   suppressions: SuppressionRule[];
+  calibrationMode?: boolean;
   initialZoneFilter?: string;
   onInspectIncident: (id: number) => void;
   onRefresh: () => Promise<void>;
@@ -45,6 +47,7 @@ export function AssetsPage({
   incidents,
   syslog,
   suppressions,
+  calibrationMode = false,
   initialZoneFilter = "ALL",
   onInspectIncident,
   onRefresh,
@@ -223,6 +226,9 @@ export function AssetsPage({
     if (st?.highestSeverity) {
       return { label: st.highestSeverity, badge: severityBadgeClass(st.highestSeverity) };
     }
+    if (calibrationMode) {
+      return { label: "UNKNOWN", badge: "border-white/15 bg-white/6 text-[#C5CBD8]" };
+    }
     return { label: "NORMAL", badge: "border-[#22C55E]/35 bg-[#22C55E]/10 text-[#86EFAC]" };
   }
 
@@ -262,7 +268,7 @@ export function AssetsPage({
                 onClick={() => setZoneFilter("ALL")}
                 className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                   zoneFilter === "ALL"
-                    ? "border-[#F9103A]/50 bg-[#F9103A]/15 text-[#F4F6FA]"
+                    ? "border-[#38BDF8]/55 bg-[#38BDF8]/15 text-[#E0F2FE]"
                     : "border-white/10 bg-[#0D1017] text-[#A3ABBD] hover:text-[#F4F6FA]"
                 }`}
               >
@@ -274,7 +280,7 @@ export function AssetsPage({
                   onClick={() => setZoneFilter(z)}
                   className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                     zoneFilter === z
-                      ? "border-[#F96246]/50 bg-[#F96246]/15 text-[#FFEBB9]"
+                      ? "border-[#38BDF8]/55 bg-[#38BDF8]/15 text-[#E0F2FE]"
                       : "border-white/10 bg-[#0D1017] text-[#A3ABBD] hover:text-[#F4F6FA]"
                   }`}
                 >
@@ -311,7 +317,12 @@ export function AssetsPage({
                   {!selectedDevice && <th className="py-2 pr-3">SL / Crit</th>}
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2 pr-3 text-right">Open</th>
-                  <th className="py-2 pr-3">Risk</th>
+                  <th className="py-2 pr-3">
+                    <span className="inline-flex items-center gap-1">
+                      Risk
+                      <InfoTip text="Device risk equals CRITICAL if unreachable, otherwise highest open incident severity (use Open count to distinguish 1 vs recurring alerts). Shows UNKNOWN while baseline calibration is active." />
+                    </span>
+                  </th>
                   {!selectedDevice && <th className="py-2 pr-3">Last Alert</th>}
                   <th className="py-2 text-right">Mute</th>
                 </tr>
@@ -329,7 +340,7 @@ export function AssetsPage({
                       key={d.id}
                       onClick={() => setSelectedDeviceId(isSelected ? null : d.id)}
                       className={`cursor-pointer transition ${
-                        isSelected ? "bg-[#F9103A]/10" : "hover:bg-white/[0.03]"
+                        isSelected ? "bg-[#38BDF8]/12" : "hover:bg-white/[0.03]"
                       }`}
                     >
                       <td className="py-2.5 pr-3">

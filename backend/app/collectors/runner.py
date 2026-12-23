@@ -88,10 +88,18 @@ class CollectorRunner:
             self._detection.reset_filters()
 
     def _next_sim_timestamp(self, db: Session) -> datetime:
+        now = datetime.utcnow()
         if self._sim_clock is None:
             last_ts = db.scalar(select(func.max(SnmpTelemetry.timestamp)))
-            self._sim_clock = last_ts if last_ts is not None else datetime.utcnow() - timedelta(minutes=35)
-        self._sim_clock = self._sim_clock + timedelta(minutes=1)
+            if last_ts is None or last_ts > now:
+                # Start synthetic history 48h in the past so fast ticks stay strictly <= wall clock
+                self._sim_clock = now - timedelta(hours=48)
+            else:
+                self._sim_clock = last_ts
+        candidate = self._sim_clock + timedelta(minutes=1)
+        if candidate > now:
+            candidate = now
+        self._sim_clock = candidate
         return self._sim_clock
 
     def trigger_simulated_attack(
@@ -224,7 +232,7 @@ class CollectorRunner:
                     self._run_lab_tick(db)
                     wait_sec = settings.collection_interval_sec
             except Exception as exc:
-                logger.warning("Collector tick failed: %s", exc)
+                logger.warning("Collector tick failed: %s", exc, exc_info=True)
                 wait_sec = 2.0
             finally:
                 db.close()
