@@ -79,3 +79,13 @@ def test_auc_matches_sklearn_reference() -> None:
 
     # Tied scores must yield 0.5
     assert ev.roc_auc(np.array([0, 0, 1, 1]), np.full(4, 0.5)) == 0.5
+
+    # VUS-PR and event_recall clearly separate real detections from random noise
+    y_seg = np.array([0] * 20 + [1] * 4 + [0] * 25 + [1] * 4 + [0] * 20, dtype=bool)
+    s_good = np.where(y_seg, 0.95, 0.05)
+    s_rand = rs.rand(len(y_seg))
+    r_good = ev.evaluate(y_seg, s_good > 0.5, s_good, tolerance=0)
+    r_rand = ev.evaluate(y_seg, s_rand > 0.95, s_rand, tolerance=0)
+    assert r_good["vus_pr"] is not None and r_rand["vus_pr"] is not None
+    assert r_good["vus_pr"] > r_rand["vus_pr"] + 0.30
+    assert r_good["event_recall"] == 1.0
