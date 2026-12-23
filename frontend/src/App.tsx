@@ -45,8 +45,8 @@ const TAB_META: Record<TabId, { section: string; title: string }> = {
   assets: { section: "OT Assets", title: "Asset Inventory & Zones" },
   overview: { section: "Security", title: "Security Overview" },
   incidents: { section: "Security", title: "Incidents & Triage" },
-  benchmarks: { section: "Security", title: "Model Benchmarks" },
   simulator: { section: "Operations", title: "Attack Simulator" },
+  benchmarks: { section: "Operations", title: "Model Benchmarks" },
   settings: { section: "Operations", title: "Engine Settings" },
 };
 
@@ -165,37 +165,33 @@ export function App() {
     return () => ws.close();
   }, [apiKey, refreshCore]);
 
-  const sevRank: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
   const untriagedOpen = incidents.filter((i) => i.status === "OPEN");
-  const topOpenIncident =
-    [...untriagedOpen].sort((a, b) => (sevRank[b.severity] ?? 0) - (sevRank[a.severity] ?? 0))[0] ??
-    incidents.find((i) => i.status === "INVESTIGATING");
-  const showTopStrip = !bannerDismissed && Boolean(topOpenIncident);
+  // ISA-18.2 anti-fatigue rule: full-width top alert banner is reserved strictly for CRITICAL incidents
+  const topCriticalIncident = untriagedOpen.find((i) => i.severity === "CRITICAL") ?? null;
+  const showTopStrip = !bannerDismissed && Boolean(topCriticalIncident);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#090B11] text-[#F4F6FA]">
-      {showTopStrip && topOpenIncident && (
+      {showTopStrip && topCriticalIncident && (
         <div
           className="relative flex shrink-0 items-center justify-center gap-3 px-10 py-2 text-xs font-medium text-[#F4F6FA]"
-          style={{ background: alertBannerGradient(topOpenIncident.severity) }}
+          style={{ background: alertBannerGradient(topCriticalIncident.severity) }}
         >
           <span className="inline-flex items-center gap-2 truncate">
-            {topOpenIncident.is_simulated && (
+            {topCriticalIncident.is_simulated && (
               <span className="shrink-0 rounded bg-black/35 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-[#E9D5FF]">
                 SIMULATED
               </span>
             )}
-            <span className="font-semibold text-[#FFEBB9]">
-              {topOpenIncident.severity} OT Alert:
-            </span>
+            <span className="font-semibold text-[#FFEBB9]">CRITICAL OT Alert:</span>
             <span className="truncate">
-              #{topOpenIncident.id} {topOpenIncident.attack_type} on{" "}
-              {topOpenIncident.affected_device_name || "SCADA Zone"} · MITRE {topOpenIncident.mitre_id}
+              #{topCriticalIncident.id} {topCriticalIncident.attack_type} on{" "}
+              {topCriticalIncident.affected_device_name || "SCADA Zone"} · MITRE {topCriticalIncident.mitre_id}
             </span>
           </span>
           <button
             onClick={() => {
-              setSelectedIncidentId(topOpenIncident.id);
+              setSelectedIncidentId(topCriticalIncident.id);
               setTab("incidents");
             }}
             className="shrink-0 font-semibold text-[#FFEBB9] underline-offset-4 hover:underline"
@@ -299,18 +295,6 @@ export function App() {
                           </span>
                         )}
                       </button>
-
-                      <button
-                        onClick={() => setTab("benchmarks")}
-                        className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition ${
-                          tab === "benchmarks"
-                            ? "font-medium text-[#F4F6FA]"
-                            : "text-[#9AA2B5] hover:text-[#F4F6FA]"
-                        }`}
-                      >
-                        <span>Benchmarks</span>
-                        {tab === "benchmarks" && <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />}
-                      </button>
                     </div>
                   )}
                 </div>
@@ -345,7 +329,19 @@ export function App() {
                           <FlaskConical className="h-3.5 w-3.5 text-[#C084FC]" />
                           Attack Simulator
                         </span>
-                        {tab === "simulator" && <span className="h-1.5 w-1.5 rounded-full bg-[#C084FC]" />}
+                        {tab === "simulator" && <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />}
+                      </button>
+
+                      <button
+                        onClick={() => setTab("benchmarks")}
+                        className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition ${
+                          tab === "benchmarks"
+                            ? "font-medium text-[#F4F6FA]"
+                            : "text-[#9AA2B5] hover:text-[#F4F6FA]"
+                        }`}
+                      >
+                        <span>Model Benchmarks</span>
+                        {tab === "benchmarks" && <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />}
                       </button>
 
                       <button
@@ -366,45 +362,6 @@ export function App() {
                   )}
                 </div>
               </nav>
-            </div>
-
-            <div className="rounded-xl border border-white/8 bg-[#10131C] p-3 text-[11px]">
-              <div className="flex items-center justify-between text-[#A3ABBD]">
-                <span>Engine</span>
-                <span className="font-mono font-semibold uppercase text-[#FFEBB9]">
-                  {status?.active_model ?? "gdn"}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[#A3ABBD]">
-                <span>Posture</span>
-                <span className={status?.calibration_mode ? "text-[#FFEBB9]" : "text-[#22C55E]"}>
-                  {status?.calibration_mode
-                    ? `Cal ${status.total_scores}/${status.auto_calibration_target}`
-                    : "Monitoring"}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[#A3ABBD]">
-                <span>Stream</span>
-                <span
-                  className={
-                    streamPaused
-                      ? "text-[#FFEBB9]"
-                      : wsConnected && (status?.total_scores ?? 0) > 0
-                        ? "text-[#22C55E]"
-                        : wsConnected
-                          ? "text-[#EAB308]"
-                          : "text-[#A3ABBD]"
-                  }
-                >
-                  {streamPaused
-                    ? "⏸ Paused"
-                    : wsConnected && (status?.total_scores ?? 0) > 0
-                      ? "● Connected"
-                      : wsConnected
-                        ? "◐ No Data"
-                        : "○ Polling"}
-                </span>
-              </div>
             </div>
           </aside>
         )}
@@ -508,9 +465,6 @@ export function App() {
 
           <div className="mb-4 flex items-center justify-between">
             <h1 className="text-xl font-medium tracking-tight text-[#F4F6FA]">{TAB_META[tab].title}</h1>
-            <span className="text-xs text-[#9AA2B5]">
-              IEC 62443 · MITRE ATT&amp;CK for ICS · Explainable AI
-            </span>
           </div>
 
           {tab === "overview" && (

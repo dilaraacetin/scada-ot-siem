@@ -33,7 +33,10 @@ import {
   parseUtcIso,
 } from "../utils/format";
 import {
+  type ActionPriority,
   TACTIC_KILLCHAIN_ORDER,
+  actionPriorityBadgeClass,
+  computeActionPriority,
   formatZoneShort,
   getRecommendedActions,
 } from "../utils/otGlossary";
@@ -63,6 +66,7 @@ interface AssetCaseGroup {
   zone: string;
   criticality: string;
   highestSeverity: Severity;
+  priority: ActionPriority;
   riskScore: number;
   incidents: IncidentRecord[];
   chronologicalStages: IncidentRecord[];
@@ -124,6 +128,8 @@ export function IncidentsPage({
   const [bulkModalOpen, setBulkModalOpen] = useState<boolean>(false);
   const [bulkReason, setBulkReason] = useState<string>("");
   const [undoBatch, setUndoBatch] = useState<UndoBatch | null>(null);
+  // Interactive playbook step completion per incident id
+  const [playbookChecks, setPlaybookChecks] = useState<Record<number, number[]>>({});
 
   const deviceById = useMemo(() => {
     const map = new Map<number, DeviceRecord>();
@@ -258,6 +264,7 @@ export function IncidentsPage({
         zone: lead.affected_zone || dev?.zone || "",
         criticality,
         highestSeverity,
+        priority: computeActionPriority(highestSeverity, criticality),
         riskScore: maxRisk,
         incidents: items,
         chronologicalStages,
@@ -459,9 +466,29 @@ export function IncidentsPage({
   }
 
   const selectedDevice = selected?.affected_device_id ? deviceById.get(selected.affected_device_id) : undefined;
+  const selectedPriority: ActionPriority = selected
+    ? computeActionPriority(selected.severity, selectedDevice?.criticality ?? "medium")
+    : "MONITOR";
   const playbookSteps = selected
     ? getRecommendedActions(selected.mitre_id, selected.xai.mitre?.recommended_actions)
     : [];
+  const completedSteps = selected ? (playbookChecks[selected.id] ?? []) : [];
+
+  function togglePlaybookStep(incId: number, idx: number) {
+    setPlaybookChecks((prev) => {
+      const cur = prev[incId] ?? [];
+      const next = cur.includes(idx) ? cur.filter((x) => x !== idx) : [...cur, idx].sort((a, b) => a - b);
+      return { ...prev, [incId]: next };
+    });
+  }
+
+  function appendPlaybookToNote() {
+    if (!selected || completedSteps.length === 0) return;
+    const summary = completedSteps.map((i) => `[x] ${playbookSteps[i]}`).join("\n");
+    setNotes((prev) => (prev.trim() ? `${prev.trim()}\n${summary}` : summary));
+    setShowNoteBox(true);
+    setFeedback(`Added ${completedSteps.length} completed playbook step(s) to draft note.`);
+  }
 
   return (
     <div className="space-y-4">
@@ -667,12 +694,14 @@ export function IncidentsPage({
                             <ChevronRight className="h-3.5 w-3.5 text-[#A3ABBD]" />
                           )}
                           <span
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${actionPriorityBadgeClass(group.priority)}`}
+                          >
+                            {group.priority}
+                          </span>
+                          <span
                             className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${severityBadgeClass(group.highestSeverity)}`}
                           >
                             {group.highestSeverity}
-                          </span>
-                          <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] uppercase text-[#FFEBB9]">
-                            {group.criticality}
                           </span>
                           {group.hasSimulated && (
                             <span className="rounded-full border border-[#A855F7]/45 bg-[#A855F7]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#E9D5FF]">
@@ -762,6 +791,7 @@ export function IncidentsPage({
                 const canSelect = inc.status === "OPEN" || inc.status === "INVESTIGATING";
                 const isChecked = checkedIds.has(inc.id);
                 const dev = inc.affected_device_id ? deviceById.get(inc.affected_device_id) : undefined;
+                const incPriority = computeActionPriority(inc.severity, dev?.criticality ?? "medium");
                 return (
                   <div
                     key={inc.id}
@@ -793,15 +823,15 @@ export function IncidentsPage({
                           />
                         )}
                         <span
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${actionPriorityBadgeClass(incPriority)}`}
+                        >
+                          {incPriority}
+                        </span>
+                        <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${severityBadgeClass(inc.severity)}`}
                         >
                           {inc.severity}
                         </span>
-                        {dev?.criticality === "critical" && (
-                          <span className="rounded bg-white/8 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[#FFEBB9]">
-                            Critical Asset
-                          </span>
-                        )}
                         {inc.is_simulated && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[#A855F7]/45 bg-[#A855F7]/15 px-2 py-0.5 text-[10px] font-semibold text-[#E9D5FF]">
                             <FlaskConical className="h-2.5 w-2.5" />
@@ -826,13 +856,14 @@ export function IncidentsPage({
                     </div>
                     <div className="mt-1.5 flex items-baseline justify-between gap-2">
                       <span className="text-sm font-medium text-[#F4F6FA]">{inc.attack_type}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-[#9AA2B5]">
-                        #{inc.id} · {formatStatusLabel(inc.status)}
-                      </span>
+                      {filter === "ALL" && (
+                        <span className="shrink-0 font-mono text-[11px] text-[#9AA2B5]">
+                          {formatStatusLabel(inc.status)}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 text-xs text-[#A3ABBD]">
-                      {inc.affected_device_name || "Unknown"} ({formatZoneShort(inc.affected_zone)}) ·{" "}
-                      <span className="text-[#FFEBB9]">{inc.mitre_id}</span> · {formatHits(inc.hit_count)}
+                      {inc.affected_device_name || "Unknown"} · {formatZoneShort(inc.affected_zone)}
                     </div>
                   </div>
                 );
@@ -852,6 +883,11 @@ export function IncidentsPage({
               {/* Header + Metadata */}
               <div className="border-b border-white/8 pb-4">
                 <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-md border px-2.5 py-0.5 font-mono text-xs font-bold tracking-wide ${actionPriorityBadgeClass(selectedPriority)}`}
+                  >
+                    {selectedPriority}
+                  </span>
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${severityBadgeClass(selected.severity)}`}
                   >
@@ -912,7 +948,7 @@ export function IncidentsPage({
                       <button
                         disabled={busy}
                         onClick={() => handleTriage("INVESTIGATING")}
-                        className="rounded-lg border border-[#F96246]/55 bg-[#F96246]/18 px-3 py-1.5 text-xs font-semibold text-[#FFEBB9] transition hover:bg-[#F96246]/28 disabled:opacity-45"
+                        className="rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-[#090B11] transition hover:brightness-110 disabled:opacity-45"
                       >
                         Investigate
                       </button>
@@ -1021,7 +1057,7 @@ export function IncidentsPage({
                 </div>
               )}
 
-              {/* Plain-English XAI + Horizontal Normalized Chart */}
+              {/* 1. What Happened & Why It Matters (Plain-Language Root Cause Summary) */}
               <XaiPanel
                 xai={selected.xai}
                 peakScore={selected.peak_score}
@@ -1029,39 +1065,82 @@ export function IncidentsPage({
                 incidentAttackType={selected.attack_type}
                 incidentModel={selected.model}
                 activeModel={activeModel}
+                section="summary"
               />
 
-              {/* Recommended OT Response Playbook */}
+              {/* 2. What To Do Now — Interactive OT Response Playbook */}
               <div className="siem-card-soft p-4">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#D8F5E3]">
                     <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
-                    Recommended OT Response Playbook
+                    Recommended OT Response Playbook ({completedSteps.length}/{playbookSteps.length})
                   </h4>
-                  <span className="font-mono text-[11px] text-[#FFEBB9]">
-                    {selected.mitre_id} · {selected.mitre_tactic}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {completedSteps.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={appendPlaybookToNote}
+                        className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 text-[11px] font-medium text-[#E0F2FE] hover:bg-[#38BDF8]/20"
+                      >
+                        Log checked to note
+                      </button>
+                    )}
+                    <span className="font-mono text-[11px] text-[#FFEBB9]">
+                      {selected.mitre_id} · {selected.mitre_tactic}
+                    </span>
+                  </div>
                 </div>
                 <ol className="space-y-2 text-xs text-[#D6DBE6]">
-                  {playbookSteps.map((step, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5">
-                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#22C55E]/15 font-mono text-[10px] font-semibold text-[#22C55E]">
-                        {idx + 1}
-                      </span>
-                      <span className="leading-relaxed">{step}</span>
-                    </li>
-                  ))}
+                  {playbookSteps.map((step, idx) => {
+                    const checked = completedSteps.includes(idx);
+                    return (
+                      <li key={idx}>
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1 transition hover:bg-white/[0.03]">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => togglePlaybookStep(selected.id, idx)}
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#22C55E]"
+                          />
+                          <span className={`leading-relaxed ${checked ? "text-[#8E96AA] line-through" : ""}`}>
+                            {step}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
                 </ol>
               </div>
 
-              {/* Collapsible Raw CEF Payload */}
-              <details className="siem-card-soft p-3.5">
-                <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-[#A3ABBD] hover:text-[#F4F6FA]">
-                  Raw SIEM CEF Export Payload
+              {/* 3. Progressive Disclosure — Technical Evidence (Channels, Scores, Ensemble, GDN & CEF) */}
+              <details className="siem-card-soft p-4">
+                <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#C5CBD8] hover:text-[#F4F6FA]">
+                  <span>Technical Evidence &amp; Telemetry Attribution</span>
+                  <span className="font-mono text-[11px] font-normal normal-case text-[#9AA2B5]">
+                    Score {selected.peak_score.toFixed(3)}
+                    {selected.threshold ? ` / ${selected.threshold.toFixed(3)}` : ""} · Top{" "}
+                    {selected.xai.top_features?.length ?? 0} channels · CEF
+                  </span>
                 </summary>
-                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-[#FFEBB9]/90">
-                  {selected.cef || "No CEF payload"}
-                </pre>
+                <div className="mt-4 space-y-4">
+                  <XaiPanel
+                    xai={selected.xai}
+                    peakScore={selected.peak_score}
+                    threshold={selected.threshold}
+                    incidentAttackType={selected.attack_type}
+                    incidentModel={selected.model}
+                    activeModel={activeModel}
+                    section="technical"
+                  />
+                  <div className="rounded-lg border border-white/8 bg-[#0A0C12] p-3">
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A3ABBD]">
+                      Raw SIEM CEF Export Payload
+                    </div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-[#FFEBB9]/90">
+                      {selected.cef || "No CEF payload"}
+                    </pre>
+                  </div>
+                </div>
               </details>
             </div>
           )}

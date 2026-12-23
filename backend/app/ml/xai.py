@@ -17,16 +17,17 @@ from app.repositories.models import Device
 
 
 def compute_risk_level(score: float | None, threshold: float | None) -> str:
+    """Map score/threshold ratio to ISA-18.2-aligned severity bands (reduces HIGH alert inflation)."""
     if score is None or threshold is None:
         return "LOW"
     if threshold <= 0:
         return "CRITICAL" if score > 0 else "LOW"
     ratio = score / threshold
-    if ratio <= 1.0:
+    if ratio <= 1.35:
         return "LOW"
-    if ratio <= 1.25:
+    if ratio <= 2.25:
         return "MEDIUM"
-    if ratio <= 1.75:
+    if ratio <= 3.50:
         return "HIGH"
     return "CRITICAL"
 

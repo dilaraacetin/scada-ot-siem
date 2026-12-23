@@ -14,6 +14,7 @@ interface Props {
   incidentAttackType?: string;
   incidentModel?: string;
   activeModel?: string;
+  section?: "all" | "summary" | "technical";
 }
 
 function inferFeatureHint(feature: string): string {
@@ -67,7 +68,10 @@ export function XaiPanel({
   incidentAttackType,
   incidentModel,
   activeModel,
+  section = "all",
 }: Props) {
+  const showSummary = section === "all" || section === "summary";
+  const showTechnical = section === "all" || section === "technical";
   const features = xai.top_features ?? [];
   const primary = features[0] ?? null;
   const neighbors = xai.model_context?.gdn_correlated_neighbors ?? [];
@@ -112,7 +116,7 @@ export function XaiPanel({
   return (
     <div className="space-y-3.5">
       {/* Plain-English Takeaway Card + Score/Threshold Ratio + Spread Notice */}
-      {(primary || xai.summary) && (
+      {showSummary && (primary || xai.summary) && (
         <div className="rounded-xl border border-[#F96246]/35 bg-gradient-to-r from-[#F9103A]/10 via-[#F96246]/6 to-transparent p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex items-start gap-2.5">
@@ -180,7 +184,7 @@ export function XaiPanel({
       )}
 
       {/* Ensemble Voting Breakdown */}
-      {ensembleVotes && ensembleRatios && (
+      {showTechnical && ensembleVotes && ensembleRatios && (
         <div className="siem-card-soft flex flex-wrap items-center justify-between gap-2 p-3">
           <span className="text-xs font-semibold uppercase tracking-wider text-[#FFEBB9]">
             Ensemble Consensus ({xai.model_context?.ensemble_vote_count ?? 0}/3 Models Agreed)
@@ -206,7 +210,7 @@ export function XaiPanel({
       )}
 
       {/* Horizontal Normalized Deviation Chart (eliminates scale-hiding and truncated labels) */}
-      {rows.length > 0 && (
+      {showTechnical && rows.length > 0 && (
         <div className="siem-card-soft p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -272,7 +276,7 @@ export function XaiPanel({
       )}
 
       {/* GDN Peer Graph Correlations */}
-      {neighbors.length > 0 && (
+      {showTechnical && neighbors.length > 0 && (
         <div className="siem-card-soft p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#C5CBD8]">
             <Network className="h-3.5 w-3.5 text-[#F96246]" />

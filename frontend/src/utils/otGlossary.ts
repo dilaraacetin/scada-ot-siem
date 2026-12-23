@@ -177,6 +177,46 @@ export const MITRE_PLAYBOOKS: Record<string, string[]> = {
   ],
 };
 
+export type ActionPriority = "NOW" | "NEXT" | "MONITOR";
+
+export function computeActionPriority(
+  severity: string,
+  assetCriticality = "medium",
+  criticalCveCount = 0
+): ActionPriority {
+  const sev = severity.toUpperCase();
+  const crit = assetCriticality.toLowerCase();
+  if (sev === "CRITICAL") return "NOW";
+  if (criticalCveCount > 0 && (sev === "HIGH" || sev === "MEDIUM")) return "NOW";
+  if (sev === "HIGH" && crit === "critical") return "NOW";
+  if (sev === "HIGH" || (sev === "MEDIUM" && (crit === "critical" || crit === "high"))) {
+    return "NEXT";
+  }
+  return "MONITOR";
+}
+
+export function actionPriorityBadgeClass(priority: ActionPriority): string {
+  switch (priority) {
+    case "NOW":
+      return "border-[#F9103A]/55 bg-[#F9103A]/18 text-[#FFD6DE]";
+    case "NEXT":
+      return "border-[#EAB308]/45 bg-[#EAB308]/14 text-[#FEF08A]";
+    default:
+      return "border-white/15 bg-white/6 text-[#C5CBD8]";
+  }
+}
+
+export function actionPriorityLabel(priority: ActionPriority): string {
+  switch (priority) {
+    case "NOW":
+      return "NOW";
+    case "NEXT":
+      return "NEXT";
+    default:
+      return "MONITOR";
+  }
+}
+
 export function getRecommendedActions(mitreId?: string | null, xaiActions?: string[]): string[] {
   if (xaiActions && xaiActions.length > 0) return xaiActions;
   if (mitreId && MITRE_PLAYBOOKS[mitreId]) return MITRE_PLAYBOOKS[mitreId];

@@ -1,11 +1,23 @@
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Pause, Play } from "lucide-react";
+import { useMemo } from "react";
 
 import type { AnomalyStatus, DeviceRecord, IncidentRecord, ScorePoint } from "../api/types";
-import { ArcGauge } from "../components/ArcGauge";
 import { InfoTip } from "../components/InfoTip";
 import { ScoreChart } from "../components/ScoreChart";
 import { ZoneTopologyMap } from "../components/ZoneTopologyMap";
-import { formatHits, formatRelativeTime } from "../utils/format";
+import {
+  formatDateTimeCompact,
+  formatHits,
+  formatRelativeTime,
+  isFutureTimestamp,
+  parseUtcIso,
+} from "../utils/format";
+import {
+  type ActionPriority,
+  actionPriorityBadgeClass,
+  computeActionPriority,
+  formatZoneShort,
+} from "../utils/otGlossary";
 
 interface Props {
   status: AnomalyStatus | null;
@@ -20,11 +32,8 @@ interface Props {
   onOpenZoneAssets: (zone: string) => void;
 }
 
-const SHORT_TACTIC: Record<string, string> = {
-  "Impair Process Control": "Impair Control",
-  "Inhibit Response Function": "Inhibit Response",
-  "Lateral Movement": "Lateral Move",
-};
+const PRIORITY_RANK: Record<ActionPriority, number> = { NOW: 3, NEXT: 2, MONITOR: 1 };
+const SEV_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
 
 export function OverviewPage({
   status,
@@ -42,51 +51,84 @@ export function OverviewPage({
   const isCalibrating = Boolean(status?.calibration_mode);
   const calTarget = status?.auto_calibration_target ?? 180;
   const totalScores = status?.total_scores ?? 0;
-  const calPct = status ? Math.min(100, Math.round((totalScores / Math.max(calTarget, 1)) * 100)) : 0;
 
-  // Never show a misleading numeric risk score while calibrating or before threshold/data exist
-  const riskPct: number | null =
-    !isCalibrating && latest && status?.threshold && status.threshold > 0
-      ? Math.min(100, Math.round((latest.score / status.threshold) * 65))
-      : null;
+  const deviceById = useMemo(() => {
+    const map = new Map<number, DeviceRecord>();
+    for (const d of devices) map.set(d.id, d);
+    return map;
+  }, [devices]);
 
-  const openCount = incidents.filter((i) => i.status === "OPEN").length;
-  const investigatingCount = incidents.filter((i) => i.status === "INVESTIGATING").length;
-  const triagedCount = incidents.filter((i) => i.status !== "OPEN").length;
-  const triagePct = isCalibrating
-    ? calPct
-    : incidents.length > 0
-      ? Math.round((triagedCount / incidents.length) * 100)
-      : 100;
+  // Aggregate open incidents by asset into Top 3 Priority Actions (Dragos Now / Next / Monitor model)
+  const { topActions, priorityTotals, totalOpen } = useMemo(() => {
+    const openOnly = incidents.filter((i) => i.status === "OPEN" || i.status === "INVESTIGATING");
+    const counts: Record<ActionPriority, number> = { NOW: 0, NEXT: 0, MONITOR: 0 };
 
-  const tacticCounts = new Map<string, number>();
-  let totalCorrelatedHits = 0;
-  for (const inc of incidents) {
-    const raw = inc.mitre_tactic && inc.mitre_tactic !== "N/A" ? inc.mitre_tactic : "Unclassified";
-    const key = SHORT_TACTIC[raw] ?? raw;
-    tacticCounts.set(key, (tacticCounts.get(key) ?? 0) + inc.hit_count);
-    totalCorrelatedHits += inc.hit_count;
-  }
-  const topTactics = Array.from(tacticCounts.entries())
-    .sort((a, b) => a[1] - b[1])
-    .slice(-3);
+    // Deduplicate by asset so one noisy PLC doesn't fill all 3 priority slots
+    const byAsset = new Map<
+      string,
+      {
+        lead: IncidentRecord;
+        priority: ActionPriority;
+        assetAlerts: number;
+        totalHits: number;
+      }
+    >();
 
-  const displayTactics: [string, number][] =
-    topTactics.length > 0
-      ? topTactics
-      : [
-          ["Discovery", 0],
-          ["Initial Access", 0],
-          ["Impair Control", 0],
-        ];
-  const maxTacticVal = Math.max(...displayTactics.map(([, c]) => c), 1);
+    for (const inc of openOnly) {
+      const dev = inc.affected_device_id ? deviceById.get(inc.affected_device_id) : undefined;
+      const prio = computeActionPriority(inc.severity, dev?.criticality ?? "medium");
+      counts[prio] += 1;
+
+      const key =
+        inc.affected_device_id !== null
+          ? `dev:${inc.affected_device_id}`
+          : `name:${inc.affected_device_name || inc.id}`;
+      const existing = byAsset.get(key);
+      if (!existing) {
+        byAsset.set(key, {
+          lead: inc,
+          priority: prio,
+          assetAlerts: 1,
+          totalHits: inc.hit_count,
+        });
+      } else {
+        existing.assetAlerts += 1;
+        existing.totalHits += inc.hit_count;
+        const betterPrio = PRIORITY_RANK[prio] > PRIORITY_RANK[existing.priority];
+        const samePrioBetterSev =
+          PRIORITY_RANK[prio] === PRIORITY_RANK[existing.priority] &&
+          (SEV_RANK[inc.severity] ?? 0) > (SEV_RANK[existing.lead.severity] ?? 0);
+        if (betterPrio || samePrioBetterSev) {
+          existing.lead = inc;
+          existing.priority = prio;
+        }
+      }
+    }
+
+    const sorted = Array.from(byAsset.values()).sort((a, b) => {
+      const pd = PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority];
+      if (pd !== 0) return pd;
+      const sd = (SEV_RANK[b.lead.severity] ?? 0) - (SEV_RANK[a.lead.severity] ?? 0);
+      if (sd !== 0) return sd;
+      const ta = parseUtcIso(a.lead.last_seen)?.getTime() ?? 0;
+      const tb = parseUtcIso(b.lead.last_seen)?.getTime() ?? 0;
+      return tb - ta;
+    });
+
+    return {
+      topActions: sorted.slice(0, 3),
+      priorityTotals: counts,
+      totalOpen: openOnly.length,
+    };
+  }, [incidents, deviceById]);
 
   const lastDataText = formatRelativeTime(status?.last_score_at ?? latest?.data_timestamp ?? null);
   const activeModelUpper = (status?.active_model ?? "gdn").toUpperCase();
+  const calPct = Math.min(100, Math.round((totalScores / Math.max(calTarget, 1)) * 100));
 
   return (
     <div className="space-y-4">
-      {/* Unified Detection Posture Strip (distinguishes Connected-No-Data vs Calibrating vs Monitoring) */}
+      {/* Single Unified System Status Bar (eliminates calibration/posture repetition across the page) */}
       <div
         className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
           totalScores === 0
@@ -107,169 +149,150 @@ export function OverviewPage({
           <span className="font-semibold">
             {totalScores === 0
               ? wsConnected
-                ? `Connected, no telemetry data yet (${activeModelUpper} · 0/${calTarget})`
-                : `Waiting for ${activeModelUpper} telemetry windows (0/${calTarget})`
+                ? `Connected, waiting for telemetry (${activeModelUpper} · 0/${calTarget})`
+                : `Waiting for telemetry (${activeModelUpper} · 0/${calTarget})`
               : isCalibrating
-                ? `Calibrating ${activeModelUpper} (${totalScores}/${calTarget} windows)`
-                : `Active Detection (${activeModelUpper})`}
+                ? `Calibrating ${activeModelUpper} (${totalScores}/${calTarget} windows · ${calPct}%)`
+                : `Monitoring Active · ${activeModelUpper}`}
           </span>
           <span className="text-[#C5CBD8]">
             {totalScores === 0
-              ? "· Stream socket is open, waiting for first scored window. Alerting is inactive."
+              ? "· Stream connected; live alerting starts after baseline calibration."
               : isCalibrating
-                ? "· Live anomaly alerting is paused until baseline calibration completes (historical incidents remain below)."
-                : streamPaused
-                  ? "· Chart updates paused for inspection (backend monitoring remains active)."
-                  : status?.threshold
-                    ? `· Threshold ${status.threshold.toFixed(4)} · ${openCount} open incident${openCount === 1 ? "" : "s"}.`
-                    : "· Baseline threshold pending."}
+                ? "· Live alerting paused during baseline learning."
+                : status?.threshold
+                  ? `· Threshold ${status.threshold.toFixed(4)} · ${devices.length} assets monitored`
+                  : `· ${devices.length} assets monitored`}
           </span>
         </div>
         <span className="font-mono text-[11px] text-[#C5CBD8]">
-          Last telemetry: <span className="text-[#F4F6FA]">{lastDataText}</span>
+          {streamPaused ? "Stream paused" : wsConnected ? "Live" : "Polling"} · Last telemetry:{" "}
+          <span className="text-[#F4F6FA]">{lastDataText}</span>
         </span>
       </div>
 
+      {/* Interactive IEC 62443 Zone Topology */}
       <ZoneTopologyMap
         devices={devices}
         incidents={incidents}
-        activeModel={status?.active_model ?? "gdn"}
-        totalScores={totalScores}
         calibrationMode={isCalibrating}
-        calibrationTarget={calTarget}
-        wsConnected={wsConnected}
-        streamPaused={streamPaused}
         onOpenZoneAssets={onOpenZoneAssets}
         onInspectIncident={onInspectIncident}
       />
 
+      {/* Row 2: Live Anomaly Score Stream + Decision-First Priority Triage (Top 3) */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="siem-card flex flex-col justify-between p-5 xl:col-span-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="inline-flex items-center gap-1.5 text-[15px] font-medium text-[#F4F6FA]">
                 Anomaly Score Stream
-                <InfoTip text="Real-time model deviation score per 1-minute window. Red markers are K-of-N confirmed alerts — click any red dot to inspect its correlated Incident." />
+                <InfoTip text="Real-time model deviation score per 1-minute window. Click any red alert dot to inspect its correlated Incident." />
               </h3>
               <p className="mt-0.5 text-xs text-[#A3ABBD]">
                 Latest:{" "}
                 <span className="font-mono text-[#F4F6FA]">{latest ? latest.score.toFixed(4) : "—"}</span>
                 {" · "}Threshold:{" "}
                 <span className="font-mono text-[#FFEBB9]">
-                  {status?.threshold ? status.threshold.toFixed(4) : "Calibrating"}
-                </span>
-                {" · "}Posture:{" "}
-                <span className={isCalibrating ? "text-[#FFEBB9]" : "text-[#22C55E]"}>
-                  {isCalibrating ? "CALIBRATING" : "MONITORING"}
+                  {status?.threshold ? status.threshold.toFixed(4) : "Pending calibration"}
                 </span>
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={onTogglePause}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                  streamPaused
-                    ? "border-[#FFEBB9]/40 bg-[#FFEBB9]/10 text-[#FFEBB9]"
-                    : "border-white/10 bg-[#0D1017] text-[#D6DBE6] hover:border-[#F96246]/50"
-                }`}
-                title={streamPaused ? "Resume live chart updates" : "Pause chart to inspect spikes"}
-              >
-                {streamPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                {streamPaused ? "Resume" : "Pause"}
-              </button>
-              <button
-                onClick={onOpenIncidents}
-                className="rounded-lg border border-white/10 p-1.5 text-[#A3ABBD] transition hover:border-[#F96246]/50 hover:text-[#F4F6FA]"
-                title="Open Incidents"
-              >
-                <ArrowUpRight className="h-4 w-4" />
-              </button>
-            </div>
+            <button
+              onClick={onTogglePause}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                streamPaused
+                  ? "border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#E0F2FE]"
+                  : "border-white/10 bg-[#0D1017] text-[#D6DBE6] hover:border-[#38BDF8]/50"
+              }`}
+              title={streamPaused ? "Resume live chart updates" : "Pause chart to inspect spikes"}
+            >
+              {streamPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+              {streamPaused ? "Resume" : "Pause"}
+            </button>
           </div>
           <ScoreChart scores={scores} threshold={status?.threshold ?? null} onAlertClick={onInspectIncident} />
         </div>
 
-        <div className="flex flex-col gap-4 xl:col-span-5">
-          <div className="grid grid-cols-2 gap-4">
-            <ArcGauge
-              title={isCalibrating ? "Calibration" : "Triage Progress"}
-              value={triagePct}
-              subtitle={
-                isCalibrating
-                  ? `${totalScores}/${calTarget} windows`
-                  : `${openCount} open · ${investigatingCount} active`
-              }
-              tooltip={
-                isCalibrating
-                  ? "Clean baseline windows collected before monitoring starts automatically."
-                  : "Percentage of recent incidents triaged (Investigating, Resolved, or False Positive)."
-              }
-              variant="crimson"
-              onClick={onOpenIncidents}
-            />
-            <ArcGauge
-              title="OT Risk Index"
-              value={riskPct}
-              subtitle={
-                riskPct !== null && latest && status?.threshold
-                  ? `${(latest.score / status.threshold).toFixed(2)}× threshold`
-                  : isCalibrating
-                    ? "Unavailable while calibrating"
-                    : "Waiting for telemetry"
-              }
-              tooltip="Live ratio of the current anomaly score against the calibrated threshold (65% = at threshold, 100% = severe breach). Shown as — while calibrating."
-              variant={riskPct !== null && riskPct >= 65 ? "crimson" : "neutral"}
-              onClick={onOpenIncidents}
-            />
-          </div>
-
-          <div
-            onClick={onOpenIncidents}
-            className="siem-card flex flex-1 cursor-pointer flex-col justify-between p-4 transition hover:border-[#F9103A]/35"
-          >
-            <div className="flex items-start justify-between">
+        {/* Priority Triage: Top 3 Actions (Start Here) */}
+        <div className="siem-card flex flex-col justify-between p-5 xl:col-span-5">
+          <div>
+            <div className="mb-3 flex items-start justify-between gap-2">
               <div>
-                <h3 className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#F4F6FA]">
-                  Threats by MITRE Tactic
-                  <InfoTip text="Bars count total correlated alert hits across all incidents (a single incident can contain multiple consecutive hits). Subtitle shows incident counts vs total correlated hits." />
+                <h3 className="inline-flex items-center gap-1.5 text-[15px] font-medium text-[#F4F6FA]">
+                  Priority Triage — Start Here
+                  <InfoTip text="Top 3 OT assets requiring analyst attention, prioritized using Severity + Asset Criticality (NOW = immediate action, NEXT = shift triage, MONITOR = observe)." />
                 </h3>
                 <p className="mt-0.5 text-xs text-[#A3ABBD]">
-                  {formatHits(totalCorrelatedHits, "correlated hit")} across {incidents.length} incidents ({openCount} open)
+                  <span className="font-mono text-[#FFD6DE]">{priorityTotals.NOW} NOW</span>
+                  {" · "}
+                  <span className="font-mono text-[#FEF08A]">{priorityTotals.NEXT} NEXT</span>
+                  {" · "}
+                  <span className="font-mono text-[#C5CBD8]">{priorityTotals.MONITOR} MONITOR</span>
                 </p>
               </div>
-              <ArrowUpRight className="h-4 w-4 text-[#9AA2B5]" />
+              <button
+                onClick={onOpenIncidents}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-xs text-[#D6DBE6] transition hover:border-[#38BDF8]/50 hover:text-[#F4F6FA]"
+              >
+                Queue ({totalOpen})
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 items-end gap-2.5">
-              {displayTactics.map(([tactic, count], idx) => {
-                const isPeak = idx === displayTactics.length - 1 && count > 0;
-                const heightPx = Math.max(36, Math.round((count / maxTacticVal) * 96));
-                const topBarColor = isPeak ? "#F9103A" : idx === 1 ? "#9AA2B5" : "#6B7388";
-                const bgGradient = isPeak
-                  ? "linear-gradient(180deg, rgba(249,16,58,0.62) 0%, rgba(249,16,58,0.10) 100%)"
-                  : idx === 1
-                    ? "linear-gradient(180deg, rgba(154,162,181,0.24) 0%, rgba(154,162,181,0.04) 100%)"
-                    : "linear-gradient(180deg, rgba(107,115,136,0.24) 0%, rgba(107,115,136,0.03) 100%)";
-
-                return (
-                  <div key={tactic} className="flex flex-col justify-end">
-                    <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px]">
-                      <span className="truncate text-[#E4E8F0]">{tactic}</span>
-                      <span className="font-mono text-[10px] text-[#A3ABBD]">{count}</span>
+            {topActions.length === 0 ? (
+              <div className="flex h-44 items-center justify-center rounded-xl border border-white/6 bg-[#0B0D14] text-xs text-[#A3ABBD]">
+                No open incidents requiring triage.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {topActions.map(({ lead, priority, assetAlerts, totalHits }) => (
+                  <button
+                    key={lead.id}
+                    onClick={() => onInspectIncident(lead.id)}
+                    className="w-full rounded-xl border border-white/8 bg-[#0C0E15] p-3.5 text-left transition hover:border-[#38BDF8]/55 hover:bg-[#11141E]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${actionPriorityBadgeClass(priority)}`}
+                        >
+                          {priority}
+                        </span>
+                        <span className="text-xs font-medium text-[#F4F6FA]">
+                          {lead.affected_device_name || "Unknown Asset"}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-mono text-[10px] ${
+                          isFutureTimestamp(lead.last_seen) ? "text-[#EAB308]" : "text-[#9AA2B5]"
+                        }`}
+                      >
+                        {isFutureTimestamp(lead.last_seen)
+                          ? "Clock error"
+                          : formatDateTimeCompact(lead.last_seen)}
+                      </span>
                     </div>
-                    <div
-                      className="w-full rounded-t-sm transition-all"
-                      style={{
-                        height: `${heightPx}px`,
-                        borderTop: `2.5px solid ${topBarColor}`,
-                        background: bgGradient,
-                      }}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                      <span className="truncate text-xs text-[#D6DBE6]">{lead.attack_type}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-[#A3ABBD]">
+                        {formatZoneShort(lead.affected_zone)} · {assetAlerts} alert{assetAlerts === 1 ? "" : "s"} ·{" "}
+                        {formatHits(totalHits)}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+
+          <button
+            onClick={onOpenIncidents}
+            className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-[#F4F6FA] transition hover:border-[#38BDF8]/55 hover:bg-white/10"
+          >
+            Open Full Triage Queue
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     </div>
