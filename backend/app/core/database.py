@@ -50,13 +50,23 @@ def init_db(target_engine: Engine | None = None) -> None:
     eng = target_engine or engine
     Base.metadata.create_all(bind=eng)
 
-    # Lightweight idempotent column migration for existing SQLite volumes
+    # Lightweight idempotent column migrations for existing SQLite volumes
     inspector = inspect(eng)
-    if "incidents" in inspector.get_table_names():
+    tables = set(inspector.get_table_names())
+    if "incidents" in tables:
         cols = {c["name"] for c in inspector.get_columns("incidents")}
-        if "is_simulated" not in cols:
-            with eng.begin() as conn:
+        with eng.begin() as conn:
+            if "is_simulated" not in cols:
                 conn.execute(text("ALTER TABLE incidents ADD COLUMN is_simulated BOOLEAN NOT NULL DEFAULT 0"))
+            if "detection_source" not in cols:
+                conn.execute(text("ALTER TABLE incidents ADD COLUMN detection_source VARCHAR(16) NOT NULL DEFAULT 'ML'"))
+    if "devices" in tables:
+        dcols = {c["name"] for c in inspector.get_columns("devices")}
+        with eng.begin() as conn:
+            if "vendor" not in dcols:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN vendor VARCHAR(64) NOT NULL DEFAULT 'Siemens'"))
+            if "firmware_version" not in dcols:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN firmware_version VARCHAR(32) NOT NULL DEFAULT ''"))
 
 
 def get_db() -> Generator[Session, None, None]:

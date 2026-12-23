@@ -22,6 +22,39 @@ export interface GdnNeighbor {
   similarity: number;
 }
 
+export interface MatchedRule {
+  rule_id: string;
+  category: "signature" | "conduit";
+  title: string;
+  attack_type: string;
+  protocol: string;
+  severity: Severity;
+  device_id: number | null;
+  device_name: string;
+  zone: string;
+  evidence: string;
+}
+
+export interface OtAdvisory {
+  cve_id: string;
+  advisory_id: string;
+  vendor: string;
+  cvss: number;
+  severity: Severity;
+  title: string;
+  summary: string;
+  fixed_in: string;
+}
+
+export interface ConduitPolicyRule {
+  policy_id: string;
+  source_zone: string;
+  target_zone: string;
+  action: "ALLOW" | "DENY";
+  protocols: string;
+  rationale: string;
+}
+
 export interface XaiPayload {
   method?: string;
   model?: string;
@@ -48,6 +81,8 @@ export interface XaiPayload {
     recommended_actions?: string[];
   };
   hysteresis_reason?: string;
+  detection_source?: "ML" | "RULE" | "CONDUIT" | "HYBRID";
+  matched_rules?: MatchedRule[];
   summary?: string;
 }
 
@@ -105,6 +140,7 @@ export interface IncidentRecord {
   updated_at: string;
   analyst_notes: string;
   is_simulated: boolean;
+  detection_source?: "ML" | "RULE" | "CONDUIT" | "HYBRID";
   xai: XaiPayload;
   cef: string;
 }
@@ -119,6 +155,10 @@ export interface DeviceRecord {
   conduit: string;
   security_level: string;
   criticality: string;
+  vendor?: string;
+  firmware_version?: string;
+  advisories?: OtAdvisory[];
+  critical_cve_count?: number;
   is_reachable: boolean;
   last_latency_ms: number | null;
 }

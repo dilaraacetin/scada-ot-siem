@@ -26,6 +26,7 @@ from app.repositories.store import (
 )
 from app.services.cef_exporter import dispatch_webhook
 from app.services.incident_service import correlate_or_create_incident
+from app.services.rule_engine import evaluate_hybrid_rules, serialize_rule_matches
 from app.services.suppression_service import find_matching_suppression, serialize_rule
 
 
@@ -99,22 +100,54 @@ class DetectionService:
         flt = self._get_filter(model)
         decision = flt.update(inf.score, threshold)
         is_model_anomaly = decision.raw_exceeded
-        alert_triggered = (not cal_mode) and decision.alert_triggered
+        ml_alert_triggered = (not cal_mode) and decision.alert_triggered
+
+        # Evaluate deterministic signature rules & IEC 62443 conduit isolation policies
+        rule_matches = evaluate_hybrid_rules(x_raw[-1], self.registry.channel_names, devices_by_id)
+        rule_alert_triggered = (not cal_mode) and len(rule_matches) > 0
+        alert_triggered = ml_alert_triggered or rule_alert_triggered
+
+        has_conduit_violation = any(r.category == "conduit" for r in rule_matches)
+        if has_conduit_violation:
+            detection_source = "CONDUIT"
+        elif ml_alert_triggered and rule_alert_triggered:
+            detection_source = "HYBRID"
+        elif rule_alert_triggered:
+            detection_source = "RULE"
+        else:
+            detection_source = "ML"
+
         ground_truth = active_scenario is not None
 
         if active_scenario is not None:
             attack_type = active_scenario.attack_type
             protocol = active_scenario.protocol
+        elif rule_matches and (rule_alert_triggered or not ml_alert_triggered):
+            attack_type = rule_matches[0].attack_type
+            protocol = rule_matches[0].protocol
         elif alert_triggered or is_model_anomaly:
             feat_names = [f["feature"] for f in xai["top_features"][:3]]
             attack_type, protocol = infer_attack_attribution(feat_names)
         else:
             attack_type, protocol = "-", "-"
 
+        # Elevate risk level if a higher-severity deterministic signature/conduit rule matched
+        sev_rank = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+        effective_severity = xai["risk_level"]
+        if rule_matches and sev_rank.get(rule_matches[0].severity, 0) > sev_rank.get(effective_severity, 0):
+            effective_severity = rule_matches[0].severity
+            xai["risk_level"] = effective_severity
+
         mitre = lookup_mitre(attack_type) if attack_type != "-" else lookup_mitre(None)
         xai["hysteresis_reason"] = decision.reason
         xai["is_simulated"] = is_simulated
-        xai["attribution_source"] = "scenario" if active_scenario is not None else "feature_rule"
+        xai["detection_source"] = detection_source
+        xai["matched_rules"] = serialize_rule_matches(rule_matches[:5])
+        xai["attribution_source"] = (
+            "scenario"
+            if active_scenario is not None
+            else ("hybrid_rule" if rule_matches else "feature_rule")
+        )
         xai["mitre"] = {
             "id": mitre.technique_id,
             "name": mitre.technique_name,
@@ -148,11 +181,12 @@ class DetectionService:
                 timestamp=wall_now,
                 score=inf.score,
                 threshold=threshold,
-                severity=xai["risk_level"],
+                severity=effective_severity,
                 attack_type=attack_type,
                 protocol=protocol,
                 xai_payload=xai,
                 is_simulated=is_simulated,
+                detection_source=detection_source,
             )
             incident_id = inc.id
             incident_payload = {
@@ -166,6 +200,7 @@ class DetectionService:
                 "affected_device_name": inc.affected_device_name,
                 "affected_zone": inc.affected_zone,
                 "is_simulated": bool(inc.is_simulated),
+                "detection_source": inc.detection_source,
                 "cef": inc.cef_payload,
                 "created": created,
             }

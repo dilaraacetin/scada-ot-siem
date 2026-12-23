@@ -12,6 +12,7 @@ from sqlalchemy import delete, desc, func, select
 from sqlalchemy.orm import Session
 
 from app.collectors.realistic_feeder import DeviceTickSample
+from app.domain.vulnerabilities import default_vendor_and_firmware
 from app.domain.zones import build_default_devices
 from app.ml.constants import (
     ALERT_SYSLOG_SEVERITIES,
@@ -34,12 +35,24 @@ UINT32_MAX = 2**32
 
 
 def seed_default_devices(db: Session) -> int:
-    """Seed the 28-device water SCADA topology if the devices table is empty."""
+    """Seed the 28-device water SCADA topology if empty, and backfill firmware metadata."""
     existing = db.scalar(select(func.count()).select_from(Device)) or 0
     if existing > 0:
+        # Backfill missing vendor/firmware_version on existing SQLite volumes
+        rows = db.scalars(select(Device)).all()
+        dirty = False
+        for d in rows:
+            if not d.firmware_version:
+                vendor, fw = default_vendor_and_firmware(d.id, d.device_type, d.zone)
+                d.vendor = vendor
+                d.firmware_version = fw
+                dirty = True
+        if dirty:
+            db.commit()
         return 0
     specs = build_default_devices()
     for s in specs:
+        vendor, fw = default_vendor_and_firmware(s.id, s.device_type, s.zone)
         db.add(
             Device(
                 id=s.id,
@@ -51,6 +64,8 @@ def seed_default_devices(db: Session) -> int:
                 conduit=s.conduit,
                 security_level=s.security_level,
                 criticality=s.criticality,
+                vendor=vendor,
+                firmware_version=fw,
                 snmp_version=s.snmp_version,
                 community=s.community,
             )

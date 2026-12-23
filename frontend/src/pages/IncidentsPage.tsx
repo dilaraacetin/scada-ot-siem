@@ -264,7 +264,7 @@ export function IncidentsPage({
         zone: lead.affected_zone || dev?.zone || "",
         criticality,
         highestSeverity,
-        priority: computeActionPriority(highestSeverity, criticality),
+        priority: computeActionPriority(highestSeverity, criticality, dev?.critical_cve_count ?? 0),
         riskScore: maxRisk,
         incidents: items,
         chronologicalStages,
@@ -467,8 +467,33 @@ export function IncidentsPage({
 
   const selectedDevice = selected?.affected_device_id ? deviceById.get(selected.affected_device_id) : undefined;
   const selectedPriority: ActionPriority = selected
-    ? computeActionPriority(selected.severity, selectedDevice?.criticality ?? "medium")
+    ? computeActionPriority(
+        selected.severity,
+        selectedDevice?.criticality ?? "medium",
+        selectedDevice?.critical_cve_count ?? 0
+      )
     : "MONITOR";
+  const selectedAdvisories = selectedDevice?.advisories ?? [];
+  const selectedDetectionSource = selected?.detection_source ?? selected?.xai.detection_source ?? "ML";
+  const detectionSourceLabel: Record<string, { text: string; cls: string }> = {
+    HYBRID: {
+      text: "Hybrid: Rule + ML",
+      cls: "border-[#22C55E]/40 bg-[#22C55E]/12 text-[#86EFAC]",
+    },
+    CONDUIT: {
+      text: "IEC 62443 Conduit Violation",
+      cls: "border-[#F9103A]/50 bg-[#F9103A]/15 text-[#FFD6DE]",
+    },
+    RULE: {
+      text: "Signature Rule",
+      cls: "border-[#EAB308]/40 bg-[#EAB308]/12 text-[#FEF08A]",
+    },
+    ML: {
+      text: "ML Anomaly",
+      cls: "border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#E0F2FE]",
+    },
+  };
+  const sourceBadge = detectionSourceLabel[selectedDetectionSource] ?? detectionSourceLabel.ML;
   const playbookSteps = selected
     ? getRecommendedActions(selected.mitre_id, selected.xai.mitre?.recommended_actions)
     : [];
@@ -791,7 +816,11 @@ export function IncidentsPage({
                 const canSelect = inc.status === "OPEN" || inc.status === "INVESTIGATING";
                 const isChecked = checkedIds.has(inc.id);
                 const dev = inc.affected_device_id ? deviceById.get(inc.affected_device_id) : undefined;
-                const incPriority = computeActionPriority(inc.severity, dev?.criticality ?? "medium");
+                const incPriority = computeActionPriority(
+                  inc.severity,
+                  dev?.criticality ?? "medium",
+                  dev?.critical_cve_count ?? 0
+                );
                 return (
                   <div
                     key={inc.id}
@@ -896,6 +925,9 @@ export function IncidentsPage({
                   <span className="rounded-md border border-white/12 bg-white/5 px-2 py-0.5 font-mono text-xs text-[#E4E8F0]">
                     {formatStatusLabel(selected.status)}
                   </span>
+                  <span className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${sourceBadge.cls}`}>
+                    {sourceBadge.text}
+                  </span>
                   {selected.is_simulated && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#A855F7]/50 bg-[#A855F7]/15 px-2.5 py-0.5 text-xs font-semibold text-[#E9D5FF]">
                       <FlaskConical className="h-3 w-3" />
@@ -940,6 +972,26 @@ export function IncidentsPage({
                     <span className="text-[#FFEBB9]">{formatDuration(selected.first_seen, selected.last_seen)}</span>
                   </span>
                 </div>
+
+                {/* Unpatched Vendor Firmware / CVE Context (elevates priority to NOW) */}
+                {selectedAdvisories.length > 0 && selectedDevice && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F96246]/35 bg-[#F96246]/10 px-3 py-2 text-xs text-[#FFEBB9]">
+                    <div>
+                      <span className="font-semibold text-[#F4F6FA]">
+                        Unpatched Firmware ({selectedDevice.vendor} {selectedDevice.firmware_version}):
+                      </span>{" "}
+                      <span className="font-mono text-[#FFD6DE]">
+                        {selectedAdvisories[0].cve_id} ({selectedAdvisories[0].advisory_id} · CVSS{" "}
+                        {selectedAdvisories[0].cvss.toFixed(1)})
+                      </span>{" "}
+                      — {selectedAdvisories[0].title}
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] text-[#86EFAC]">
+                      Fix: {selectedAdvisories[0].fixed_in}
+                      {selectedAdvisories.length > 1 ? ` (+${selectedAdvisories.length - 1} more)` : ""}
+                    </span>
+                  </div>
+                )}
 
                 {/* Always-Visible Primary Analyst Action Bar */}
                 <div className="mt-3.5 space-y-2.5 rounded-xl border border-white/10 bg-[#0D1018] p-3">
@@ -1123,6 +1175,22 @@ export function IncidentsPage({
                   </span>
                 </summary>
                 <div className="mt-4 space-y-4">
+                  {selected.xai.matched_rules && selected.xai.matched_rules.length > 0 && (
+                    <div className="rounded-lg border border-white/10 bg-[#0A0C12] p-3">
+                      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#C5CBD8]">
+                        Matched Deterministic Rules &amp; Conduit Policies ({selected.xai.matched_rules.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {selected.xai.matched_rules.map((r, idx) => (
+                          <div key={`${r.rule_id}-${idx}`} className="rounded border border-white/8 bg-[#0E111A] px-2.5 py-1.5 text-xs">
+                            <span className="font-mono font-semibold text-[#FFEBB9]">{r.rule_id}</span>{" "}
+                            <span className="font-medium text-[#F4F6FA]">{r.title}</span>
+                            <div className="mt-0.5 font-mono text-[11px] text-[#A3ABBD]">{r.evidence}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <XaiPanel
                     xai={selected.xai}
                     peakScore={selected.peak_score}

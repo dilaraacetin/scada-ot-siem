@@ -31,6 +31,7 @@ from app.domain.schemas import (
     SimulateAttackRequest,
     SuppressionCreateRequest,
 )
+from app.domain.vulnerabilities import match_device_advisories
 from app.ml.calibration import calculate_threshold
 from app.ml.constants import SELECTABLE_MODELS
 from app.ml.evaluation import evaluate
@@ -50,6 +51,7 @@ from app.repositories.store import (
     set_config,
 )
 from app.services.incident_service import transition_incident
+from app.services.rule_engine import list_conduit_policies
 from app.services.suppression_service import (
     create_suppression_rule,
     delete_suppression_rule,
@@ -94,6 +96,7 @@ def _serialize_incident(inc: Incident) -> dict[str, Any]:
         "updated_at": inc.updated_at.isoformat(),
         "analyst_notes": inc.analyst_notes,
         "is_simulated": bool(inc.is_simulated),
+        "detection_source": inc.detection_source or "ML",
         "xai": xai,
         "cef": inc.cef_payload,
     }
@@ -145,22 +148,38 @@ def list_devices(
     db: Session = Depends(_get_db),
 ) -> list[dict[str, Any]]:
     rows = db.scalars(select(Device).where(Device.is_active.is_(True)).order_by(Device.id)).all()
-    return [
-        {
-            "id": d.id,
-            "name": d.name,
-            "ip_address": d.ip_address,
-            "device_type": d.device_type,
-            "station_name": d.station_name,
-            "zone": d.zone,
-            "conduit": d.conduit,
-            "security_level": d.security_level,
-            "criticality": d.criticality,
-            "is_reachable": d.is_reachable,
-            "last_latency_ms": d.last_latency_ms,
-        }
-        for d in rows
-    ]
+    out: list[dict[str, Any]] = []
+    for d in rows:
+        advisories = match_device_advisories(d.name, d.firmware_version)
+        critical_cves = sum(1 for a in advisories if a["severity"] == "CRITICAL")
+        out.append(
+            {
+                "id": d.id,
+                "name": d.name,
+                "ip_address": d.ip_address,
+                "device_type": d.device_type,
+                "station_name": d.station_name,
+                "zone": d.zone,
+                "conduit": d.conduit,
+                "security_level": d.security_level,
+                "criticality": d.criticality,
+                "vendor": d.vendor,
+                "firmware_version": d.firmware_version,
+                "advisories": advisories,
+                "critical_cve_count": critical_cves,
+                "is_reachable": d.is_reachable,
+                "last_latency_ms": d.last_latency_ms,
+            }
+        )
+    return out
+
+
+@router.get("/policies/conduits", tags=["assets"])
+def get_conduit_policies(
+    _user: Principal = Depends(require_analyst),
+) -> list[dict[str, str]]:
+    """Return the active IEC 62443 zone-to-zone conduit communication policy matrix."""
+    return list_conduit_policies()
 
 
 @router.post("/devices", status_code=status.HTTP_201_CREATED, tags=["assets"])

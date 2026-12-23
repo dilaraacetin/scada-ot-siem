@@ -2,6 +2,7 @@ import type {
   AnomalyStatus,
   AuditRecord,
   BenchmarkResponse,
+  ConduitPolicyRule,
   DeviceRecord,
   IncidentRecord,
   IncidentStatus,
@@ -151,6 +152,10 @@ export class SiemApiClient {
 
   getDevices(): Promise<DeviceRecord[]> {
     return this.request<DeviceRecord[]>("/api/v1/devices");
+  }
+
+  getConduitPolicies(): Promise<ConduitPolicyRule[]> {
+    return this.request<ConduitPolicyRule[]>("/api/v1/policies/conduits");
   }
 
   getSyslog(limit = 50): Promise<SyslogRecord[]> {
