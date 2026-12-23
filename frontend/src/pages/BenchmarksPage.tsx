@@ -29,7 +29,17 @@ const LINE_COLORS: Record<string, string> = {
   isoforest: "#94A3B8",
   pca: "#64748B",
   mad: "#475569",
+  random: "#334155",
 };
+
+function fmtMeanCi(mean: number | null | undefined, ci: number | null | undefined, decimals = 3): string {
+  if (mean === null || mean === undefined) return "N/A";
+  const base = mean.toFixed(decimals);
+  if (ci !== null && ci !== undefined && ci > 0) {
+    return `${base} ±${ci.toFixed(decimals)}`;
+  }
+  return base;
+}
 
 export function BenchmarksPage({ benchmark, loading = false }: Props) {
   const [yZoom, setYZoom] = useState<"full" | "zoom">("full");
@@ -39,7 +49,7 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
   if (loading && !off) {
     return (
       <div className="siem-card p-6 text-sm text-[#A3ABBD]">
-        Loading offline benchmark summary and live evaluation metrics...
+        Loading multi-seed benchmark summary and live evaluation metrics...
       </div>
     );
   }
@@ -63,6 +73,10 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
 
   const fullSev = off.severities[off.severities.length - 1];
   const fullRow = off.results[fullSev] ?? {};
+  const nSeeds = off.n_seeds ?? 1;
+  const totalAttackWindows = off.total_attack_windows_evaluated ?? 30;
+  const ablationEntries = off.ablation ? Object.entries(off.ablation) : [];
+  const benignEntries = off.benign_fp_test ? Object.entries(off.benign_fp_test) : [];
 
   return (
     <div className="space-y-4">
@@ -70,14 +84,13 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-[15px] font-medium text-[#F4F6FA]">
-              Deep Models vs Classical Baselines — PR-AUC (%) Across Attack Severities
+              Deep Models vs Classical &amp; Random Baselines — PR-AUC (%) Across Attack Severities
             </h3>
             <p className="text-xs text-[#A3ABBD]">
-              Generator: {off.generator} · Seed: {off.seed} · Tolerance-masked threshold-free PR-AUC
+              {nSeeds} independent seeds · {totalAttackWindows} attack windows · 95% Confidence Intervals · VUS-PR &amp; Point-Wise Metrics (no PA inflation)
             </p>
           </div>
 
-          {/* Y-Axis Zoom Toggle */}
           <div className="inline-flex items-center rounded-lg border border-white/12 bg-[#0A0C12] p-0.5 text-[11px]">
             <button
               onClick={() => setYZoom("full")}
@@ -128,7 +141,7 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
                   fontSize: "12px",
                 }}
               />
-              <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: "12px" }} />
+              <Legend verticalAlign="top" height={46} wrapperStyle={{ fontSize: "12px" }} />
               {methods.map((m) => (
                 <Line
                   key={m}
@@ -146,51 +159,49 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
         </div>
       </div>
 
-      {/* Transparent Ensemble vs Single-Model Evaluation Note */}
+      {/* Transparent Evaluation Methodology Callout */}
       <div className="flex items-start gap-2.5 rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/8 px-4 py-3 text-xs text-[#D6DBE6]">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#38BDF8]" />
         <p className="leading-relaxed">
-          <strong className="text-[#F4F6FA]">Why 2-of-3 Ensemble Voting when LSTM-AE scores 1.000 on synthetic sweeps?</strong>{" "}
-          On clean synthetic benchmarks (Severity 1.00), single-model <span className="font-mono text-[#7DD3FC]">LSTM-AE</span> achieves{" "}
-          <span className="font-mono text-[#F4F6FA]">1.000</span> Precision and{" "}
-          <span className="font-mono text-[#F4F6FA]">1.000</span> Recall.{" "}
-          <span className="font-mono text-[#4ADE80]">Ensemble (2-of-3: LSTM-AE + TranAD + GDN)</span> trades a small amount of synthetic recall (0.933) to protect production OT networks against{" "}
-          <strong>single-model false-positive spikes</strong> during out-of-distribution sensor glitches — requiring at least 2 distinct architectures to concur (unless a single model exceeds 2.5× its calibrated threshold).
+          <strong className="text-[#F4F6FA]">Evaluation Rigor ({nSeeds} Seeds · 95% CI):</strong>{" "}
+          Primary ranking uses range-buffered <span className="font-mono text-[#4ADE80]">VUS-PR</span> (TSB-AD standard) and point-wise{" "}
+          <span className="font-mono text-[#7DD3FC]">PR-AUC / F1</span> rather than Point-Adjusted F1 (which can inflate random baselines — see{" "}
+          <span className="font-mono text-[#C5CBD8]">Random Control</span> below). The{" "}
+          <strong>Ensemble Ablation</strong> and <strong>Benign Operational Fault FP Stress Test</strong> directly quantify each model&apos;s contribution and false-alarm resilience under harmless OT maintenance blips.
         </p>
       </div>
 
       <div className="siem-card p-5">
         <h3 className="mb-3 text-[15px] font-medium text-[#F4F6FA]">
-          Severity {fullSev} Detailed Comparison
+          Severity {fullSev} Comparison ({nSeeds}-Seed Mean ± 95% CI)
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-white/10 text-[#A3ABBD]">
               <tr>
-                <th className="py-2 pr-4">Model</th>
-                <th className="py-2 pr-4">Type</th>
-                <th className="py-2 pr-4 text-right">PR-AUC</th>
-                <th className="py-2 pr-4 text-right">ROC-AUC</th>
-                <th className="py-2 pr-4 text-right">Point F1</th>
-                <th className="py-2 pr-4 text-right">Precision</th>
-                <th className="py-2 pr-4 text-right">Recall</th>
-                <th className="py-2 text-right">Latency (ms)</th>
+                <th className="py-2 pr-3">Model</th>
+                <th className="py-2 pr-3">Type</th>
+                <th className="py-2 pr-3 text-right">VUS-PR</th>
+                <th className="py-2 pr-3 text-right">PR-AUC</th>
+                <th className="py-2 pr-3 text-right">Point F1</th>
+                <th className="py-2 pr-3 text-right">Event Recall</th>
+                <th className="py-2 pr-3 text-right">FA / hr</th>
+                <th className="py-2 text-right">ms/step</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {methods.map((m) => {
                 const v = fullRow[m];
-                const fmt = (x: number | null) => (x === null ? "N/A" : x.toFixed(3));
                 const swatch = LINE_COLORS[m] ?? "#C5CBD8";
                 return (
                   <tr key={m} className="hover:bg-white/[0.02]">
-                    <td className="py-2.5 pr-4 font-semibold text-[#F4F6FA]">
+                    <td className="py-2.5 pr-3 font-semibold text-[#F4F6FA]">
                       <span className="inline-flex items-center gap-2">
                         <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: swatch }} />
                         {v.display_name ?? m.toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-2.5 pr-4">
+                    <td className="py-2.5 pr-3">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
                           v.kind === "deep"
@@ -201,16 +212,22 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
                         {v.kind}
                       </span>
                     </td>
-                    <td className="py-2.5 pr-4 text-right font-mono font-semibold text-[#4ADE80]">
-                      {fmt(v.pr_auc)}
+                    <td className="py-2.5 pr-3 text-right font-mono font-semibold text-[#4ADE80]">
+                      {fmtMeanCi(v.vus_pr, v.vus_pr_ci95)}
                     </td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-[#E4E8F0]">{fmt(v.roc_auc)}</td>
-                    <td className="py-2.5 pr-4 text-right font-mono font-semibold text-[#7DD3FC]">
-                      {fmt(v.f1)}
+                    <td className="py-2.5 pr-3 text-right font-mono text-[#E4E8F0]">
+                      {fmtMeanCi(v.pr_auc, v.pr_auc_ci95)}
                     </td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-[#D6DBE6]">{fmt(v.precision)}</td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-[#D6DBE6]">{fmt(v.recall)}</td>
-                    <td className="py-2.5 text-right font-mono text-[#A3ABBD]">{v.ms_per_step.toFixed(1)}</td>
+                    <td className="py-2.5 pr-3 text-right font-mono font-semibold text-[#7DD3FC]">
+                      {fmtMeanCi(v.f1, v.f1_ci95)}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono text-[#D6DBE6]">
+                      {v.event_recall !== null && v.event_recall !== undefined ? v.event_recall.toFixed(3) : "N/A"}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono text-[#FFEBB9]">
+                      {v.false_alarm_rate_per_hour !== null ? v.false_alarm_rate_per_hour.toFixed(2) : "N/A"}
+                    </td>
+                    <td className="py-2.5 text-right font-mono text-[#A3ABBD]">{v.ms_per_step.toFixed(2)}</td>
                   </tr>
                 );
               })}
@@ -218,6 +235,85 @@ export function BenchmarksPage({ benchmark, loading = false }: Props) {
           </table>
         </div>
       </div>
+
+      {/* Ensemble Ablation + Benign Operational Fault FP Test */}
+      {(ablationEntries.length > 0 || benignEntries.length > 0) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {ablationEntries.length > 0 && (
+            <div className="siem-card p-5">
+              <h3 className="mb-1 text-[15px] font-medium text-[#F4F6FA]">
+                Ensemble Ablation Study (Leave-One-Member-Out)
+              </h3>
+              <p className="mb-3 text-xs text-[#A3ABBD]">
+                Quantifies each model&apos;s marginal impact on Severity {fullSev} across {nSeeds} seeds.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 text-[#A3ABBD]">
+                    <tr>
+                      <th className="py-1.5 pr-3">Configuration</th>
+                      <th className="py-1.5 pr-3 text-right">VUS-PR</th>
+                      <th className="py-1.5 pr-3 text-right">Point F1</th>
+                      <th className="py-1.5 text-right">FA/hr</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {ablationEntries.map(([k, v]) => (
+                      <tr key={k}>
+                        <td className="py-2 pr-3 font-medium text-[#F4F6FA]">{v.display_name ?? k}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-[#4ADE80]">
+                          {fmtMeanCi(v.vus_pr, v.vus_pr_ci95)}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono text-[#7DD3FC]">
+                          {fmtMeanCi(v.f1, v.f1_ci95)}
+                        </td>
+                        <td className="py-2 text-right font-mono text-[#FFEBB9]">
+                          {v.false_alarm_rate_per_hour !== null ? v.false_alarm_rate_per_hour.toFixed(2) : "N/A"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {benignEntries.length > 0 && (
+            <div className="siem-card p-5">
+              <h3 className="mb-1 text-[15px] font-medium text-[#F4F6FA]">
+                Benign Operational Fault FP Stress Test
+              </h3>
+              <p className="mb-3 text-xs text-[#A3ABBD]">
+                600-min attack-free telemetry with 6 harmless OT maintenance/poll/flap blips per seed ({nSeeds} seeds).
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 text-[#A3ABBD]">
+                    <tr>
+                      <th className="py-1.5 pr-3">Detector</th>
+                      <th className="py-1.5 pr-3 text-right">Mean FPs / 10h</th>
+                      <th className="py-1.5 text-right">False Alarms / hr</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {benignEntries.map(([k, v]) => (
+                      <tr key={k}>
+                        <td className="py-2 pr-3 font-medium text-[#F4F6FA]">{v.display_name}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-[#E4E8F0]">
+                          {fmtMeanCi(v.mean_fp_count, v.fp_count_ci95, 2)}
+                        </td>
+                        <td className="py-2 text-right font-mono font-semibold text-[#4ADE80]">
+                          {fmtMeanCi(v.mean_fp_per_hour, v.fp_per_hour_ci95, 2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {online && (
         <div className="siem-card p-5">

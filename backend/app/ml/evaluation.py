@@ -121,6 +121,50 @@ def pr_auc(y_true: np.ndarray, score: np.ndarray) -> float | None:
     return float(ap)
 
 
+def vus_pr(y_true: np.ndarray, score: np.ndarray, max_buffer: int = 5) -> float | None:
+    """Range-buffered Volume Under Surface - PR (TSB-AD / Paparrizos et al. primary metric).
+
+    Integrates Precision-Recall area across boundary tolerance buffers ``l = 0..max_buffer``
+    so near-boundary detections receive graded credit without point-adjustment inflation.
+    """
+    y = np.asarray(y_true, dtype=bool)
+    s = np.asarray(score, dtype=float)
+    n = len(y)
+    if int(y.sum()) == 0 or n == 0:
+        return None
+    segs = segments(y)
+    if not segs:
+        return None
+
+    order = np.argsort(-s, kind="mergesort")
+    areas: list[float] = []
+    for buf in range(0, max(0, int(max_buffer)) + 1):
+        # Soft boundary weights: 1.0 inside ground-truth segment, linear ramp within `buf` steps
+        soft = np.zeros(n, dtype=float)
+        for st, en in segs:
+            soft[st : en + 1] = 1.0
+            if buf > 0:
+                for d in range(1, buf + 1):
+                    w = 1.0 - (d / (buf + 1.0))
+                    if st - d >= 0 and soft[st - d] < w:
+                        soft[st - d] = w
+                    if en + d < n and soft[en + d] < w:
+                        soft[en + d] = w
+        total_pos_weight = float(soft.sum())
+        if total_pos_weight <= 0.0:
+            continue
+        soft_sorted = soft[order]
+        tp_w = np.cumsum(soft_sorted)
+        fp_w = np.cumsum(1.0 - soft_sorted)
+        prec = tp_w / np.maximum(tp_w + fp_w, 1e-9)
+        rec = tp_w / total_pos_weight
+        # Trapezoidal integration over recall
+        rec_ext = np.concatenate(([0.0], rec))
+        prec_ext = np.concatenate(([prec[0] if len(prec) else 0.0], prec))
+        areas.append(float(np.trapezoid(prec_ext, rec_ext)))
+    return float(np.mean(areas)) if areas else None
+
+
 def best_f1_threshold(y_true: np.ndarray, score: np.ndarray) -> tuple[float | None, float | None]:
     """Oracle upper-bound F1 and threshold (not achievable operationally)."""
     y = np.asarray(y_true, dtype=bool)
@@ -175,17 +219,21 @@ def evaluate(
 
     n = int(keep.sum())
     n_pos = int(yt[keep].sum())
+    n_segs = len(segs)
+    event_recall = ((n_segs - missed) / n_segs) if n_segs > 0 else None
     return {
         "n_steps": n,
         "n_positive": n_pos,
         "positive_rate": (n_pos / n) if n else None,
         "excluded_steps": excluded,
-        "n_segments": len(segs),
+        "n_segments": n_segs,
+        "event_recall": event_recall,
         "confusion": cm,
         "point": point,
         "point_adjusted": {"confusion": pa_cm, **pa},
         "roc_auc": roc_auc(yt[keep], sc[keep]),
         "pr_auc": pr_auc(yt[keep], sc[keep]),
+        "vus_pr": vus_pr(yt[keep], sc[keep], max_buffer=5),
         "oracle_best_f1": oracle_f1,
         "oracle_threshold": oracle_thr,
         "detection_delay_steps": {

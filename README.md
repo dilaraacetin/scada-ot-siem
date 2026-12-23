@@ -1,57 +1,76 @@
-# SCADA OT-SIEM — Explainable AI Anomaly Detection & SOC Console
+# SCADA OT-SIEM — Explainable AI OT/ICS Security Operations Platform
 
-An end-to-end **OT/ICS-SCADA Security Information and Event Management (SIEM)** platform built for critical water management infrastructure (28 OT assets across 7 IEC 62443 zones). It combines **semi-supervised deep time-series/graph anomaly detection**, **domain-unit Explainable AI (XAI)**, **correlated incident triage**, **MITRE ATT&CK for ICS mapping**, and **CEF/Webhook SIEM export**.
+An end-to-end **OT/ICS-SCADA Security Information and Event Management (SIEM)** platform built for critical water management infrastructure (**28 OT assets** — Siemens PLCs, SCALANCE switches, HMIs, and OT firewalls — segmented across **7 IEC 62443 zones and conduits**).
+
+It combines **Hybrid Detection** (deterministic OT signatures + IEC 62443 zone-to-zone conduit policies + **2-of-3 semi-supervised deep anomaly ensemble**), **domain-unit Explainable AI (XAI)**, **Siemens ProductCERT firmware/CVE enrichment**, **Dragos-inspired `NOW / NEXT / MONITOR` triage**, **MITRE ATT&CK for ICS interactive playbooks**, and **CEF/Webhook export**.
 
 ---
 
-## Architecture
+## System Architecture
 
 ```text
-SNMP v1/v2c + Ping + UDP Syslog (:5514) / Realistic AR(1) Generator
-                         │
-                         ▼
-         Indexed SQLAlchemy Store (SQLite WAL / PostgreSQL)
-                         │
-                         ▼
-   Single-Pass Thread-Safe ModelRegistry (GDN · TranAD · LSTM-AE · AnomTrans)
-                         │
-         ┌───────────────┴───────────────┐
-         ▼                               ▼
-  Domain XAI (Expected vs Observed)   K-of-N Hysteresis + POT/Percentile Calibration
-         └───────────────┬───────────────┘
-                         ▼
-      Incident Correlator + Triage State Machine + Immutable Audit Log
-                         │
-         ┌───────────────┴───────────────┐
-         ▼                               ▼
-  CEF / JSON Webhook Export      FastAPI REST (/api/v1) + WebSocket (/ws/live)
-                                         │
-                                         ▼
-                          React + TypeScript SOC Console
+Live Lab (SNMP v1/v2c + Cross-Platform ICMP/Ports + UDP Syslog :5514)
+        OR Realistic AR(1) Correlated OT Telemetry Simulator
+                                 │
+                                 ▼
+        Indexed SQLAlchemy 2.0 Store (SQLite WAL / PostgreSQL)
+                                 │
+              ┌──────────────────┴──────────────────┐
+              ▼                                     ▼
+  Deterministic Hybrid Rule Engine      Single-Pass Thread-Safe ModelRegistry
+  • OT Signature Rules (OT-SIG-001..4)  • GDN · TranAD · LSTM-AE · AnomTrans
+  • IEC 62443 Conduit Isolation Policy  • 2-of-3 Ensemble Consensus Voting
+              └──────────────────┬──────────────────┘
+                                 ▼
+     POT / Percentile Auto-Calibration + K-of-N Hysteresis + FP Suppression
+                                 │
+              ┌──────────────────┴──────────────────┐
+              ▼                                     ▼
+  Domain-Unit XAI (Expected vs Obs)     Siemens Firmware / ProductCERT CVE Match
+  & GDN Learned Peer Correlations       + MITRE ATT&CK for ICS Playbooks
+              └──────────────────┬──────────────────┘
+                                 ▼
+  Incident Correlator · NOW/NEXT/MONITOR Triage · Audit Trail · CEF / Webhook
+                                 │
+                                 ▼
+         FastAPI REST (/api/v1) + WebSocket (/ws/live) → React/TS SOC Console
 ```
+
+---
 
 ## Key Engineering Highlights
 
-- **4 Deep Learning Detectors vs 3 Classical Baselines:** GDN (Graph Deviation Network), TranAD, LSTM-AE, and Anomaly Transformer evaluated against MAD, PCA Residual, and Isolation Forest across multiple attack severities (`0.05` → `1.00`) using leakage-free temporal splits and tolerance-masked PR-AUC / Point F1 / ROC-AUC.
-- **Actionable Explainable AI:** Every detection performs a single forward pass and reports top-5 deviating channels in **raw domain units (Expected vs Observed)** via inverse preprocessing, mapped to **IEC 62443 Zones/Conduits**, plus learned **GDN peer graph correlations** and **Anomaly Transformer association discrepancy**.
-- **SIEM Operational Controls:** K-of-N hysteresis alert filter (reduces single-step false positives while firing immediately on severe spikes), incident correlation (merges consecutive hits into one Incident), SOC triage workflow (`OPEN → INVESTIGATING → RESOLVED | FALSE_POSITIVE`), immutable audit logging, and RFC-compliant **CEF** export.
-- **Security & Production Hygiene:** Constant-time API key authentication with RBAC (`analyst` vs `admin`), sliding-window rate limiting, HTTP security headers, cross-platform ICMP ping, cold-start SNMP counter delta protection, unified syslog ingestion (`Warning` through `Emergency`), and one-command Docker deployment.
+- **Hybrid Detection (`Rule + Conduit Policy + ML Ensemble`):** Known high-confidence patterns (SNMP brute-force, unauthorized Modbus/SNMP writes, multi-port scans, link drops) and **IEC 62443 cross-segment conduit violations** (`Wastewater ↔ Potable Water`) fire deterministically, while subtle/unknown anomalies are caught by a **2-of-3 Deep Anomaly Ensemble** (`LSTM-AE + TranAD + GDN`). Every incident transparently reports its detection source (`HYBRID`, `CONDUIT`, `RULE`, or `ML`).
+- **Asset Vulnerability Intelligence (Siemens ProductCERT / CVE):** Enriches all 28 OT assets with vendor firmware metadata and matches unpatched advisories (e.g., `CVE-2022-38465` / `SSA-568427` CVSS 9.3 on `SIMATIC S7-1200 v4.4.1`, `CVE-2023-27997` CVSS 9.8 on unpatched firewalls), automatically elevating alerts on vulnerable controllers to **`NOW`** priority.
+- **False-Positive Engineering:** Combines **2-of-3 Ensemble consensus**, **K-of-N hysteresis filtering**, **POT (Extreme Value GPD) / Robust Percentile auto-calibration**, opt-in **60-minute FP signature suppression**, and **timed zone/device maintenance mutes** with mandatory change-ticket justification.
+- **Decision-First SOC Console (ISA-101 / ISA-18.2 Inspired):** Calm, uncluttered **React + TypeScript + Tailwind CSS** console featuring a single unified status strip, interactive IEC 62443 zone topology map, `Priority Triage — Start Here`, **Attack Chains** grouping by OT asset, **interactive MITRE OT response playbooks**, progressive-disclosure XAI (plain-language root cause + log-scaled horizontal baseline-multiple chart), isolated red-team **Attack Simulator** (`SIMULATED` tagging), safe bulk triage with mandatory reason + Undo, and constant-time API key **RBAC (`Admin` vs `Analyst`)**.
 
 ---
 
-## Reproducible Benchmark (Realistic AR(1) Correlated OT Telemetry)
+## Reproducible 10-Seed Benchmark (300 Attack Windows · 95% CI)
 
-Generated via `python -m app.ml.sweep --seed 99` (300 min clean calibration → frozen 99.5th percentile threshold → 600 min test with 10 multi-protocol OT attacks):
+Generated via `python -m app.ml.sweep --seed 101 --n-seeds 10` (300-min clean calibration → frozen 99.5th percentile threshold → 600-min test with 10 multi-protocol OT attacks per seed across 10 independent seeds). Primary metrics use range-buffered **VUS-PR** (TSB-AD standard) and **point-wise PR-AUC / F1** — avoiding Point-Adjustment inflation, as verified by the **Random Control** baseline:
 
-| Model | Kind | Sev 0.05 PR-AUC | Sev 0.15 PR-AUC | Sev 1.00 PR-AUC | Sev 1.00 F1 | Latency / step |
-|---|---:|---:|---:|---:|---:|---:|
-| **LSTM-AE** | Deep | **0.966** | **0.973** | **1.000** | **1.000** | 0.9 ms |
-| **Anomaly Transformer** | Deep | 0.912 | 0.932 | 0.999 | 0.983 | 0.4 ms |
-| **TranAD** | Deep | 0.848 | 0.907 | 0.995 | 0.949 | 0.7 ms |
-| **GDN** | Deep | 0.699 | 0.788 | 0.892 | 0.609 | 0.6 ms |
-| Isolation Forest | Baseline | 0.779 | 0.892 | 0.980 | 0.822 | 0.2 ms |
-| PCA Residual | Baseline | 0.816 | 0.891 | 0.985 | 0.297 | <0.1 ms |
-| MAD (Robust Z) | Baseline | 0.117 | 0.117 | 0.117 | 0.000 | <0.1 ms |
+### Severity 1.00 — Deep Models vs Classical & Random Baselines
+
+| Model | Kind | VUS-PR (±95% CI) | PR-AUC (±95% CI) | Point F1 (±95% CI) | Event Recall | False Alarms / hr | Latency |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **LSTM-AE** | Deep | 0.709 ±0.005 | **0.999 ±0.001** | **0.988 ±0.009** | **1.000** | **0.07** | 0.60 ms |
+| **Anomaly Transformer** | Deep | **0.740 ±0.004** | 0.990 ±0.005 | 0.908 ±0.021 | 0.960 | 0.11 | 0.25 ms |
+| **Ensemble (2-of-3)** | Deep | 0.704 ±0.007 | 0.993 ±0.005 | 0.900 ±0.019 | 0.960 | **0.07** | 1.49 ms |
+| **TranAD** | Deep | 0.690 ±0.009 | 0.980 ±0.009 | 0.885 ±0.019 | 0.950 | 0.14 | 0.45 ms |
+| **GDN** | Deep | 0.646 ±0.011 | 0.888 ±0.015 | 0.583 ±0.029 | 0.490 | **0.07** | 0.44 ms |
+| Isolation Forest | Baseline | 0.729 ±0.015 | 0.963 ±0.027 | 0.555 ±0.158 | 0.980 | 15.69 | 0.01 ms |
+| PCA Residual | Baseline | 0.743 ±0.006 | 0.982 ±0.010 | 0.290 ±0.017 | 1.000 | 32.96 | <0.01 ms |
+| MAD (Robust Z) | Baseline | 0.194 ±0.003 | 0.118 ±0.002 | N/A | 0.000 | 0.00 | <0.01 ms |
+| Random Control | Baseline | 0.179 ±0.009 | 0.103 ±0.006 | 0.061 ±0.000 | 0.010 | 0.29 | 0.01 ms |
+
+> **Key Operational Takeaway:** Classical baselines (`Isolation Forest`, `PCA Residual`) achieve strong threshold-free ranking, yet generate **15.7–33.0 false alarms/hour** operationally under frozen percentile calibration. Deep models and the **2-of-3 Ensemble** reduce false alarms by **>200×** to **0.07 FA/hr** while preserving `0.96–1.00` event recall.
+
+### Ensemble Ablation & Benign Operational Fault FP Test (10 Seeds)
+
+- **Ablation (`sev=1.00`):** Full 3-member Ensemble (`F1 0.900 ±0.019`, `0.07 FA/hr`) vs Without GDN (`F1 0.896 ±0.017`, `0.09 FA/hr`) vs Without TranAD (`F1 0.590 ±0.031`) vs Without LSTM-AE (`F1 0.580 ±0.031`). Including GDN preserves F1, trims false alarms, and supplies learned graph peer correlations for XAI.
+- **Benign Operational Fault Stress Test (10h attack-free telemetry + 6 harmless maintenance/flap/poll blips per seed):** **Ensemble (2-of-3)** maintains **`0.06 ±0.05 FA/hr`** (`0.60 FPs / 10h`), cutting false alarms in half vs TranAD (`0.12 FA/hr`) and by 33% vs Anomaly Transformer / GDN (`0.09 FA/hr`).
 
 ---
 
@@ -59,9 +78,9 @@ Generated via `python -m app.ml.sweep --seed 99` (300 min clean calibration → 
 
 ### Option 1: Docker Compose (Recommended)
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
-- **SOC Console:** `http://localhost:3000`
+- **SOC Operations Console:** `http://localhost:3000`
 - **FastAPI OpenAPI / Swagger:** `http://localhost:8000/docs`
 
 ### Option 2: Local Development
@@ -80,15 +99,21 @@ npm install
 npm run dev
 ```
 
-### Tests, Retraining & Benchmarks
+### Tests, Retraining & Reproducible Benchmarks
 ```bash
+# Backend lint + 27 tests (API, RBAC, ML, Calibration, Evaluation, FP Controls, Hybrid Rules & CVE)
 cd backend
 ruff check app tests
 pytest -v
-python -m app.ml.train --minutes 3000 --epochs 25 --seed 42
-python -m app.ml.sweep --seed 99
+
+# Re-run 10-seed benchmark sweep (writes backend/artifacts/benchmark_summary.json)
+python -m app.ml.sweep --seed 101 --n-seeds 10
+
+# Frontend typecheck, unit tests & production build
+cd ../frontend
+npm run typecheck && npm test && npm run build
 ```
 
 Default development API keys (override via `OT_SIEM_ADMIN_API_KEY` / `OT_SIEM_ANALYST_API_KEY`):
-- Admin: `dev-admin-key-change-me`
-- Analyst: `dev-analyst-key-change-me`
+- **Admin:** `dev-admin-key-change-me`
+- **Analyst:** `dev-analyst-key-change-me`

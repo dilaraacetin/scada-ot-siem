@@ -200,24 +200,42 @@ export interface SuppressionRule {
 export interface BenchmarkMetric {
   kind: "deep" | "baseline";
   display_name?: string;
+  vus_pr?: number | null;
+  vus_pr_ci95?: number | null;
   pr_auc: number | null;
+  pr_auc_ci95?: number | null;
   roc_auc: number | null;
+  roc_auc_ci95?: number | null;
   f1: number | null;
+  f1_ci95?: number | null;
   precision: number | null;
   recall: number | null;
+  event_recall?: number | null;
   pa_f1: number | null;
   false_alarm_rate_per_hour: number | null;
   mean_delay_steps: number | null;
   ms_per_step: number;
 }
 
+export interface BenignFpEntry {
+  display_name: string;
+  mean_fp_count: number | null;
+  fp_count_ci95: number | null;
+  mean_fp_per_hour: number | null;
+  fp_per_hour_ci95: number | null;
+}
+
 export interface BenchmarkResponse {
   offline_benchmark: {
     generated_at: string;
     seed: number;
+    n_seeds?: number;
+    total_attack_windows_evaluated?: number;
     generator: string;
     severities: string[];
     results: Record<string, Record<string, BenchmarkMetric>>;
+    ablation?: Record<string, BenchmarkMetric>;
+    benign_fp_test?: Record<string, BenignFpEntry>;
   } | null;
   online_evaluation: {
     model: string;
