@@ -312,8 +312,11 @@ def calibrate_model(
         .order_by(desc(AnomalyScoreRecord.id))
         .limit(3000)
     ).all()
-    if not rows:
-        raise HTTPException(status_code=400, detail="No baseline scores collected yet for this model")
+    if len(rows) < 30:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At least 30 baseline windows are required before calibrating (currently {len(rows)}).",
+        )
 
     scores = [float(s) for s, _ in reversed(rows)]
     normal_mask = [not bool(gt) for _, gt in reversed(rows)]
@@ -371,6 +374,11 @@ def simulate_attack(
     user: Principal = Depends(require_admin),
     db: Session = Depends(_get_db),
 ) -> dict[str, Any]:
+    if get_config(db, "calibration_mode", "1") == "1":
+        raise HTTPException(
+            status_code=409,
+            detail="Attack simulation is locked while baseline calibration is active to prevent contaminating normal data.",
+        )
     try:
         results = request.app.state.collector.trigger_simulated_attack(
             db,
@@ -409,11 +417,27 @@ def list_incidents(
         count_stmt = count_stmt.where(Incident.status == st_up)
 
     total = int(db.scalar(count_stmt) or 0)
+    grouped = db.execute(
+        select(Incident.status, func.count()).group_by(Incident.status)
+    ).all()
+    status_counts: dict[str, int] = {
+        "ALL": 0,
+        "OPEN": 0,
+        "INVESTIGATING": 0,
+        "RESOLVED": 0,
+        "FALSE_POSITIVE": 0,
+    }
+    for st_name, cnt in grouped:
+        c = int(cnt or 0)
+        status_counts[str(st_name)] = c
+        status_counts["ALL"] += c
+
     rows = db.scalars(stmt.order_by(desc(Incident.last_seen)).offset(offset).limit(limit)).all()
     return {
         "total": total,
         "offset": offset,
         "limit": limit,
+        "status_counts": status_counts,
         "items": [_serialize_incident(r) for r in rows],
     }
 

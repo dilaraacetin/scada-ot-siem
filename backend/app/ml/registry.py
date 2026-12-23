@@ -21,6 +21,10 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+# Prevent PyTorch 2.x CPU oneDNN/mkldnn LSTM primitive crashes in ARM64 Linux containers
+if hasattr(torch.backends, "mkldnn"):
+    torch.backends.mkldnn.enabled = False
+
 from app.ml.architectures import (
     GDN,
     LSTMAE,
