@@ -25,6 +25,7 @@ import type {
   AnomalyStatus,
   AuditRecord,
   BenchmarkResponse,
+  ConduitPolicyRule,
   DeviceRecord,
   IncidentRecord,
   ScorePoint,
@@ -73,6 +74,7 @@ export function App() {
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [selectedIncidentId, setSelectedIncidentId] = useState<number | null>(null);
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
+  const [conduitPolicies, setConduitPolicies] = useState<ConduitPolicyRule[]>([]);
   const [syslog, setSyslog] = useState<SyslogRecord[]>([]);
   const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null);
   const [benchmarkLoading, setBenchmarkLoading] = useState<boolean>(false);
@@ -115,9 +117,14 @@ export function App() {
           setBenchmarkLoading(false);
         }
       } else if (tab === "assets") {
-        const [logs, rules] = await Promise.all([client.getSyslog(50), client.getSuppressions()]);
+        const [logs, rules, pols] = await Promise.all([
+          client.getSyslog(50),
+          client.getSuppressions(),
+          client.getConduitPolicies(),
+        ]);
         setSyslog(logs);
         setSuppressions(rules);
+        setConduitPolicies(pols);
       } else if (tab === "settings") {
         const [logs, rules] = await Promise.all([client.getAuditLogs(40), client.getSuppressions()]);
         setAuditLogs(logs);
@@ -508,6 +515,7 @@ export function App() {
               incidents={incidents}
               syslog={syslog}
               suppressions={suppressions}
+              conduitPolicies={conduitPolicies}
               calibrationMode={Boolean(status?.calibration_mode)}
               initialZoneFilter={assetsZoneFilter}
               onInspectIncident={(id) => {

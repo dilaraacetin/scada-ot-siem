@@ -76,7 +76,11 @@ export function OverviewPage({
 
     for (const inc of openOnly) {
       const dev = inc.affected_device_id ? deviceById.get(inc.affected_device_id) : undefined;
-      const prio = computeActionPriority(inc.severity, dev?.criticality ?? "medium");
+      const prio = computeActionPriority(
+        inc.severity,
+        dev?.criticality ?? "medium",
+        dev?.critical_cve_count ?? 0
+      );
       counts[prio] += 1;
 
       const key =

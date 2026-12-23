@@ -1,8 +1,9 @@
-import { ArrowUpRight, BellOff, Clock, Search, Server, ShieldAlert, X } from "lucide-react";
+import { ArrowUpRight, BellOff, Clock, Search, Server, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { SiemApiClient, severityBadgeClass } from "../api/client";
 import type {
+  ConduitPolicyRule,
   DeviceRecord,
   IncidentRecord,
   Severity,
@@ -19,6 +20,7 @@ interface Props {
   incidents: IncidentRecord[];
   syslog: SyslogRecord[];
   suppressions: SuppressionRule[];
+  conduitPolicies?: ConduitPolicyRule[];
   calibrationMode?: boolean;
   initialZoneFilter?: string;
   onInspectIncident: (id: number) => void;
@@ -47,6 +49,7 @@ export function AssetsPage({
   incidents,
   syslog,
   suppressions,
+  conduitPolicies = [],
   calibrationMode = false,
   initialZoneFilter = "ALL",
   onInspectIncident,
@@ -314,7 +317,7 @@ export function AssetsPage({
                   <th className="py-2 pr-3">Device</th>
                   <th className="py-2 pr-3">IP</th>
                   <th className="py-2 pr-3">Zone</th>
-                  {!selectedDevice && <th className="py-2 pr-3">SL / Crit</th>}
+                  {!selectedDevice && <th className="py-2 pr-3">Firmware / CVEs</th>}
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2 pr-3 text-right">Open</th>
                   <th className="py-2 pr-3">
@@ -353,9 +356,20 @@ export function AssetsPage({
                       </td>
                       {!selectedDevice && (
                         <td className="py-2.5 pr-3 font-mono text-[11px]">
-                          <span className="text-[#C5CBD8]">{d.security_level}</span>
-                          <span className="text-[#8E96AA]"> · </span>
-                          <span className="uppercase text-[#FFEBB9]">{d.criticality}</span>
+                          <span className="text-[#D6DBE6]">{d.firmware_version || "—"}</span>
+                          {(d.advisories?.length ?? 0) > 0 ? (
+                            <span
+                              className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                (d.critical_cve_count ?? 0) > 0
+                                  ? "bg-[#F9103A]/20 text-[#FFD6DE]"
+                                  : "bg-[#EAB308]/15 text-[#FEF08A]"
+                              }`}
+                            >
+                              {d.advisories?.length} CVE{(d.advisories?.length ?? 0) === 1 ? "" : "s"}
+                            </span>
+                          ) : (
+                            <span className="ml-1.5 text-[10px] text-[#86EFAC]">Patched</span>
+                          )}
                         </td>
                       )}
                       <td className="py-2.5 pr-3">
@@ -457,13 +471,53 @@ export function AssetsPage({
                   </div>
                 </div>
                 <div className="siem-card-soft p-2.5">
-                  <div className="text-[10px] uppercase text-[#9AA2B5]">Last Ping Latency</div>
-                  <div className="mt-0.5 font-mono text-base font-semibold text-[#F4F6FA]">
-                    {selectedDevice.last_latency_ms !== null
-                      ? `${selectedDevice.last_latency_ms.toFixed(1)} ms`
-                      : "—"}
+                  <div className="text-[10px] uppercase text-[#9AA2B5]">Vendor / Firmware</div>
+                  <div className="mt-0.5 font-mono text-xs font-semibold text-[#F4F6FA]">
+                    {selectedDevice.vendor || "Siemens"} · {selectedDevice.firmware_version || "—"}
                   </div>
                 </div>
+              </div>
+
+              {/* Firmware & Siemens ProductCERT CVE Advisories */}
+              <div>
+                <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#A3ABBD]">
+                  <span>Firmware Advisories ({selectedDevice.advisories?.length ?? 0})</span>
+                  {(selectedDevice.advisories?.length ?? 0) === 0 && (
+                    <span className="inline-flex items-center gap-1 font-normal normal-case text-[#86EFAC]">
+                      <ShieldCheck className="h-3.5 w-3.5" /> Up to date
+                    </span>
+                  )}
+                </div>
+                {selectedDevice.advisories && selectedDevice.advisories.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {selectedDevice.advisories.map((adv) => (
+                      <div
+                        key={adv.cve_id}
+                        className="rounded-lg border border-[#F96246]/30 bg-[#0D1017] p-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-[#FFD6DE]">
+                            {adv.cve_id} · {adv.advisory_id}
+                          </span>
+                          <span
+                            className={`rounded-full border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${severityBadgeClass(adv.severity)}`}
+                          >
+                            CVSS {adv.cvss.toFixed(1)}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-medium text-[#F4F6FA]">{adv.title}</div>
+                        <div className="mt-0.5 text-[11px] text-[#A3ABBD]">{adv.summary}</div>
+                        <div className="mt-1 font-mono text-[10px] text-[#86EFAC]">
+                          Remediation: Upgrade firmware to {adv.fixed_in}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#9AA2B5]">
+                    No known unpatched ProductCERT/OT advisories for {selectedDevice.firmware_version}.
+                  </p>
+                )}
               </div>
 
               {/* Recent Incidents on This Asset */}
@@ -537,6 +591,54 @@ export function AssetsPage({
           </div>
         )}
       </div>
+
+      {/* IEC 62443 Zone-to-Zone Conduit Policy Matrix */}
+      {conduitPolicies.length > 0 && (
+        <details className="siem-card p-5" open>
+          <summary className="flex cursor-pointer items-center justify-between text-[15px] font-medium text-[#F4F6FA]">
+            <span>IEC 62443 Zone-to-Zone Conduit Communication Policy ({conduitPolicies.length} Rules)</span>
+            <span className="text-xs font-normal text-[#A3ABBD]">
+              Enforced alongside ML Ensemble by Hybrid Rule Engine
+            </span>
+          </summary>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-white/10 text-[#A3ABBD]">
+                <tr>
+                  <th className="py-1.5 pr-3">Policy ID</th>
+                  <th className="py-1.5 pr-3">Source Zone</th>
+                  <th className="py-1.5 pr-3">Target Zone</th>
+                  <th className="py-1.5 pr-3">Action</th>
+                  <th className="py-1.5 pr-3">Protocols</th>
+                  <th className="py-1.5">Rationale</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {conduitPolicies.map((p) => (
+                  <tr key={p.policy_id}>
+                    <td className="py-2 pr-3 font-mono text-[#FFEBB9]">{p.policy_id}</td>
+                    <td className="py-2 pr-3 text-[#E4E8F0]">{formatZoneShort(p.source_zone)}</td>
+                    <td className="py-2 pr-3 text-[#E4E8F0]">{formatZoneShort(p.target_zone)}</td>
+                    <td className="py-2 pr-3">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          p.action === "ALLOW"
+                            ? "border-[#22C55E]/35 bg-[#22C55E]/12 text-[#86EFAC]"
+                            : "border-[#F9103A]/45 bg-[#F9103A]/15 text-[#FFD6DE]"
+                        }`}
+                      >
+                        {p.action}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-[11px] text-[#C5CBD8]">{p.protocols}</td>
+                    <td className="py-2 text-[#A3ABBD]">{p.rationale}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
 
       <div className="siem-card p-5">
         <h3 className="mb-3 text-[15px] font-medium text-[#F4F6FA]">Recent Syslog Events</h3>

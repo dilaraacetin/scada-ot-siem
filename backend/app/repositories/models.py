@@ -23,6 +23,8 @@ class Device(Base):
     conduit: Mapped[str] = mapped_column(String(64), default="Conduit-Default")
     security_level: Mapped[str] = mapped_column(String(16), default="SL-2")
     criticality: Mapped[str] = mapped_column(String(16), default="high")
+    vendor: Mapped[str] = mapped_column(String(64), default="Siemens")
+    firmware_version: Mapped[str] = mapped_column(String(32), default="")
     snmp_version: Mapped[str] = mapped_column(String(8), default="2c")
     community: Mapped[str] = mapped_column(String(64), default="public")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -126,6 +128,7 @@ class Incident(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     analyst_notes: Mapped[str] = mapped_column(Text, default="")
     is_simulated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    detection_source: Mapped[str] = mapped_column(String(16), default="ML", nullable=False)
     xai_json: Mapped[str] = mapped_column(Text, default="{}")
     cef_payload: Mapped[str] = mapped_column(Text, default="")
 

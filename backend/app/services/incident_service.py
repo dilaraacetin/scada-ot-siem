@@ -39,6 +39,7 @@ def correlate_or_create_incident(
     xai_payload: dict[str, Any],
     correlation_window_minutes: int = 10,
     is_simulated: bool = False,
+    detection_source: str = "ML",
 ) -> tuple[Incident, bool]:
     """Correlate an alert into an active Incident or open a new one.
 
@@ -83,6 +84,12 @@ def correlate_or_create_incident(
                 active.mitre_tactic = mitre.tactic
         if _SEVERITY_RANK.get(severity.upper(), 0) > _SEVERITY_RANK.get(active.severity.upper(), 0):
             active.severity = severity.upper()
+        if detection_source == "CONDUIT":
+            active.detection_source = "CONDUIT"
+        elif detection_source == "HYBRID" or (
+            active.detection_source != detection_source and active.detection_source != "CONDUIT"
+        ):
+            active.detection_source = "HYBRID"
         if active.attack_type == "Unclassified OT Anomaly" and attack_type != "Unclassified OT Anomaly":
             active.attack_type = attack_type
             active.protocol = protocol
@@ -113,6 +120,7 @@ def correlate_or_create_incident(
         last_seen=timestamp,
         updated_at=datetime.utcnow(),
         is_simulated=is_simulated,
+        detection_source=detection_source,
         xai_json=json.dumps(xai_payload, ensure_ascii=False),
     )
     db.add(inc)
