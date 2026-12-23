@@ -86,39 +86,43 @@ export function OverviewPage({
 
   return (
     <div className="space-y-4">
-      {/* Unified Detection Posture Strip (eliminates conflicting status indicators) */}
+      {/* Unified Detection Posture Strip (distinguishes Connected-No-Data vs Calibrating vs Monitoring) */}
       <div
         className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
-          isCalibrating
-            ? "border-[#EAB308]/35 bg-[#EAB308]/10 text-[#FFEBB9]"
-            : totalScores === 0
-              ? "border-white/10 bg-[#12151E] text-[#D6DBE6]"
+          totalScores === 0
+            ? "border-[#EAB308]/40 bg-[#EAB308]/10 text-[#FFEBB9]"
+            : isCalibrating
+              ? "border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[#E0F2FE]"
               : "border-[#22C55E]/30 bg-[#22C55E]/8 text-[#D8F5E3]"
         }`}
       >
         <div className="flex flex-wrap items-center gap-2">
-          {isCalibrating ? (
+          {totalScores === 0 ? (
             <AlertTriangle className="h-4 w-4 shrink-0 text-[#EAB308]" />
-          ) : totalScores === 0 ? (
-            <Clock className="h-4 w-4 shrink-0 text-[#A3ABBD]" />
+          ) : isCalibrating ? (
+            <Clock className="h-4 w-4 shrink-0 text-[#38BDF8]" />
           ) : (
             <CheckCircle2 className="h-4 w-4 shrink-0 text-[#22C55E]" />
           )}
           <span className="font-semibold">
-            {isCalibrating
-              ? `Calibrating ${activeModelUpper} (${totalScores}/${calTarget} windows)`
-              : totalScores === 0
-                ? `Waiting for ${activeModelUpper} telemetry windows`
+            {totalScores === 0
+              ? wsConnected
+                ? `Connected, no telemetry data yet (${activeModelUpper} · 0/${calTarget})`
+                : `Waiting for ${activeModelUpper} telemetry windows (0/${calTarget})`
+              : isCalibrating
+                ? `Calibrating ${activeModelUpper} (${totalScores}/${calTarget} windows)`
                 : `Active Detection (${activeModelUpper})`}
           </span>
           <span className="text-[#C5CBD8]">
-            {isCalibrating
-              ? "· Live anomaly alerting is paused until baseline calibration completes (existing incidents remain below)."
-              : streamPaused
-                ? "· Chart updates paused for inspection (backend monitoring remains active)."
-                : status?.threshold
-                  ? `· Threshold ${status.threshold.toFixed(4)} · ${openCount} open incident${openCount === 1 ? "" : "s"}.`
-                  : "· Baseline threshold pending."}
+            {totalScores === 0
+              ? "· Stream socket is open, waiting for first scored window. Alerting is inactive."
+              : isCalibrating
+                ? "· Live anomaly alerting is paused until baseline calibration completes (historical incidents remain below)."
+                : streamPaused
+                  ? "· Chart updates paused for inspection (backend monitoring remains active)."
+                  : status?.threshold
+                    ? `· Threshold ${status.threshold.toFixed(4)} · ${openCount} open incident${openCount === 1 ? "" : "s"}.`
+                    : "· Baseline threshold pending."}
           </span>
         </div>
         <span className="font-mono text-[11px] text-[#C5CBD8]">

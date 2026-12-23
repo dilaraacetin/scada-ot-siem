@@ -23,10 +23,20 @@ export function parseUtcIso(iso?: string | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+export function isFutureTimestamp(iso?: string | null, nowMs = Date.now()): boolean {
+  const d = parseUtcIso(iso);
+  if (!d) return false;
+  return d.getTime() > nowMs + 60_000;
+}
+
 export function formatRelativeTime(iso?: string | null, nowMs = Date.now()): string {
   const d = parseUtcIso(iso);
   if (!d) return "No data yet";
-  const diffSec = Math.max(0, Math.floor((nowMs - d.getTime()) / 1000));
+  const rawDiffSec = Math.floor((nowMs - d.getTime()) / 1000);
+  if (rawDiffSec < -60) {
+    return "Clock error (future)";
+  }
+  const diffSec = Math.max(0, rawDiffSec);
   if (diffSec < 15) return "Just now";
   if (diffSec < 60) return `${diffSec}s ago`;
   const diffMin = Math.floor(diffSec / 60);
@@ -35,6 +45,12 @@ export function formatRelativeTime(iso?: string | null, nowMs = Date.now()): str
   if (diffHr < 24) return `${diffHr}h ago`;
   const diffDay = Math.floor(diffHr / 24);
   return `${diffDay}d ago`;
+}
+
+export function formatDateTimeCompact(iso?: string | null): string {
+  const d = parseUtcIso(iso);
+  if (!d) return "—";
+  return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
 export function formatTimestamp(iso?: string | null): string {

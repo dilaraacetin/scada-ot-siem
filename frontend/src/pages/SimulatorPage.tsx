@@ -32,11 +32,19 @@ export function SimulatorPage({
 
   const simulatedIncidents = incidents.filter((i) => i.is_simulated).slice(0, 8);
 
+  const isCalibrating = Boolean(status?.calibration_mode);
+  const canTrigger = isAdmin && !isCalibrating && !busy;
   const severityLabel =
-    severity >= 0.85 ? "Severe (high-signal)" : severity >= 0.35 ? "Moderate" : "Subtle (stealthy)";
+    severity >= 1.25
+      ? "Extreme (stress test)"
+      : severity >= 0.85
+        ? "Full intensity"
+        : severity >= 0.35
+          ? "Moderate"
+          : "Subtle (stealthy)";
 
   async function handleTrigger() {
-    if (!isAdmin) return;
+    if (!canTrigger) return;
     setBusy(true);
     setMsg("");
     try {
@@ -72,6 +80,16 @@ export function SimulatorPage({
         )}
       </div>
 
+      {isCalibrating && (
+        <div className="flex items-center gap-2 rounded-xl border border-[#EAB308]/40 bg-[#EAB308]/10 px-4 py-2.5 text-xs text-[#FFEBB9]">
+          <Lock className="h-4 w-4 shrink-0 text-[#EAB308]" />
+          <span>
+            <strong>Locked during calibration ({status?.total_scores ?? 0}/{status?.auto_calibration_target ?? 180} windows):</strong>{" "}
+            Injecting simulated attacks before baseline calibration finishes would contaminate normal training statistics. Wait for calibration to complete or apply a threshold in Engine Settings.
+          </span>
+        </div>
+      )}
+
       {!isAdmin && (
         <div className="flex items-center gap-2 rounded-xl border border-[#F96246]/35 bg-[#F96246]/10 px-4 py-2.5 text-xs text-[#FFEBB9]">
           <Lock className="h-4 w-4 shrink-0 text-[#F96246]" />
@@ -89,14 +107,20 @@ export function SimulatorPage({
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className={`siem-card space-y-4 p-5 lg:col-span-6 ${!isAdmin ? "opacity-65" : ""}`}>
+        <div className={`siem-card space-y-4 p-5 lg:col-span-6 ${!isAdmin || isCalibrating ? "opacity-70" : ""}`}>
           <div className="flex items-center justify-between">
             <h3 className="text-[15px] font-medium text-[#F4F6FA]">OT/ICS Attack Drill Launcher</h3>
             <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-medium text-[#C5CBD8]">
-              {isAdmin ? "Admin Unlocked" : (
+              {!isAdmin ? (
                 <>
                   <Lock className="h-3 w-3 text-[#F96246]" /> Admin Only
                 </>
+              ) : isCalibrating ? (
+                <>
+                  <Lock className="h-3 w-3 text-[#EAB308]" /> Locked · Calibrating
+                </>
+              ) : (
+                "Ready"
               )}
             </span>
           </div>
@@ -104,10 +128,10 @@ export function SimulatorPage({
           <div className="space-y-1.5">
             <label className="block text-xs text-[#A3ABBD]">Attack Scenario (MITRE ATT&amp;CK for ICS)</label>
             <select
-              disabled={!isAdmin || busy}
+              disabled={!canTrigger}
               value={attackType}
               onChange={(e) => setAttackType(e.target.value)}
-              className="w-full rounded-lg border border-white/12 bg-[#0A0C12] p-2.5 text-sm text-[#F4F6FA] focus:border-[#F96246] focus:outline-none disabled:cursor-not-allowed"
+              className="w-full rounded-lg border border-white/12 bg-[#0A0C12] p-2.5 text-sm text-[#F4F6FA] focus:border-[#38BDF8] focus:outline-none disabled:cursor-not-allowed"
             >
               {(status?.attack_scenarios ?? ["Modbus Write Command Anomaly"]).map((sc) => (
                 <option key={sc} value={sc}>
@@ -126,21 +150,26 @@ export function SimulatorPage({
                 </span>
               </label>
               <input
-                disabled={!isAdmin || busy}
+                disabled={!canTrigger}
                 type="range"
                 min={0.1}
                 max={1.5}
                 step={0.05}
                 value={severity}
                 onChange={(e) => setSeverity(Number(e.target.value))}
-                className="mt-2 w-full accent-[#F9103A] disabled:cursor-not-allowed"
+                className="mt-2 w-full accent-[#38BDF8] disabled:cursor-not-allowed"
               />
+              <div className="mt-1 flex justify-between font-mono text-[10px] text-[#9AA2B5]">
+                <span>0.10 Min</span>
+                <span>1.00 Full</span>
+                <span>1.50 Max</span>
+              </div>
             </div>
 
             <div>
               <label className="block text-xs text-[#A3ABBD]">Duration (telemetry windows / min)</label>
               <input
-                disabled={!isAdmin || busy}
+                disabled={!canTrigger}
                 type="number"
                 min={1}
                 max={5}
@@ -152,12 +181,16 @@ export function SimulatorPage({
           </div>
 
           <button
-            disabled={!isAdmin || busy}
+            disabled={!canTrigger}
             onClick={handleTrigger}
-            className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#F9103A] to-[#F96246] px-4 py-2 text-xs font-semibold text-white shadow-[0_0_16px_rgba(249,16,58,0.28)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-2 text-xs font-semibold text-[#090B11] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Play className="h-3.5 w-3.5" />
-            {busy ? "Injecting Drill..." : "Trigger Simulated Attack"}
+            {busy
+              ? "Injecting Drill..."
+              : isCalibrating
+                ? "Locked Until Calibration Finishes"
+                : "Trigger Simulated Attack"}
           </button>
         </div>
 
@@ -172,7 +205,9 @@ export function SimulatorPage({
 
             {simulatedIncidents.length === 0 ? (
               <p className="mt-6 text-xs text-[#A3ABBD]">
-                No simulated drill incidents yet. Launch a scenario on the left to test detection, XAI, and alert suppression.
+                No tagged simulated drill incidents in the current window. Note: drills triggered prior to the{" "}
+                <code>is_simulated</code> tagging schema appear in Engine Settings → Immutable Audit Trail under{" "}
+                <code>SIMULATE_ATTACK</code>.
               </p>
             ) : (
               <div className="mt-3 space-y-2">

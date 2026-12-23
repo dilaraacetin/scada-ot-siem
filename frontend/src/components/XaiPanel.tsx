@@ -1,4 +1,4 @@
-import { Activity, Layers, Network } from "lucide-react";
+import { Activity, AlertCircle, Layers, Network } from "lucide-react";
 
 import type { XaiFeature, XaiPayload } from "../api/types";
 import {
@@ -11,6 +11,33 @@ interface Props {
   xai: XaiPayload;
   peakScore?: number;
   threshold?: number | null;
+  incidentAttackType?: string;
+  incidentModel?: string;
+  activeModel?: string;
+}
+
+function inferFeatureHint(feature: string): string {
+  const f = feature.toLowerCase();
+  if (f.includes("badcomm")) return "SNMP auth/community anomaly";
+  if (f.includes("setreq")) return "SNMP/Modbus write or config anomaly";
+  if (f.includes("ping_ports")) return "Network port scan";
+  if (f.includes("syslog")) return "Syslog event burst";
+  if (f.includes("ping_loss")) return "Connectivity / packet loss";
+  if (f.includes("snmp_inpkts") || f.includes("snmp_getnexts")) return "SNMP traffic / polling spike";
+  return "";
+}
+
+function titlesAlign(attackType: string | undefined, primaryFeature: string): boolean {
+  if (!attackType) return true;
+  const a = attackType.toLowerCase();
+  const f = primaryFeature.toLowerCase();
+  if (f.includes("badcomm")) return a.includes("unauthorized") || a.includes("plc") || a.includes("snmp");
+  if (f.includes("setreq")) return a.includes("modbus") || a.includes("config") || a.includes("write");
+  if (f.includes("ping_ports")) return a.includes("scan") || a.includes("polling");
+  if (f.includes("syslog")) return a.includes("syslog") || a.includes("login") || a.includes("restart") || a.includes("config");
+  if (f.includes("ping_loss")) return a.includes("interface") || a.includes("availability") || a.includes("restart");
+  if (f.includes("snmp_inpkts") || f.includes("snmp_getnexts")) return a.includes("snmp") || a.includes("polling");
+  return true;
 }
 
 function fmtVal(n: number): string {
@@ -33,12 +60,22 @@ function buildPlainHeadline(primary: XaiFeature): string {
   return `${meta.label} on ${primary.device_name} dropped to ${mult.display} of baseline (${fmtVal(primary.observed)} vs ${fmtVal(primary.expected)}${unitSuffix}).`;
 }
 
-export function XaiPanel({ xai, peakScore, threshold }: Props) {
+export function XaiPanel({
+  xai,
+  peakScore,
+  threshold,
+  incidentAttackType,
+  incidentModel,
+  activeModel,
+}: Props) {
   const features = xai.top_features ?? [];
   const primary = features[0] ?? null;
   const neighbors = xai.model_context?.gdn_correlated_neighbors ?? [];
   const ensembleVotes = xai.model_context?.ensemble_votes;
   const ensembleRatios = xai.model_context?.ensemble_ratios;
+  const isHistoricalModel =
+    Boolean(incidentModel && activeModel && incidentModel.toLowerCase() !== activeModel.toLowerCase());
+  const ruleModelMismatch = primary ? !titlesAlign(incidentAttackType, primary.feature) : false;
 
   const scoreRatio =
     peakScore !== undefined && threshold && threshold > 0 ? peakScore / threshold : null;
@@ -82,7 +119,7 @@ export function XaiPanel({ xai, peakScore, threshold }: Props) {
               <Activity className="mt-0.5 h-4 w-4 shrink-0 text-[#F96246]" />
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#FFEBB9]">
-                  Plain-Language Root Cause
+                  Model XAI Root Cause (Top Neural Signal)
                 </div>
                 <p className="mt-1 text-sm font-medium leading-snug text-[#F4F6FA]">
                   {primary ? buildPlainHeadline(primary) : xai.summary}
@@ -109,6 +146,29 @@ export function XaiPanel({ xai, peakScore, threshold }: Props) {
               </div>
             )}
           </div>
+
+          {isHistoricalModel && incidentModel && activeModel && (
+            <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-1.5 text-xs text-[#E0F2FE]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+              <span>
+                <strong>Historical detector ({incidentModel.toUpperCase()}):</strong> This incident was captured while{" "}
+                <span className="font-mono">{incidentModel.toUpperCase()}</span> was active (current engine:{" "}
+                <span className="font-mono">{activeModel.toUpperCase()}</span>), so its threshold ratio follows{" "}
+                {incidentModel.toUpperCase()}&apos;s single-model calibration rather than 2-of-3 Ensemble rules.
+              </span>
+            </div>
+          )}
+
+          {ruleModelMismatch && primary && incidentAttackType && (
+            <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#EAB308]/30 bg-[#EAB308]/10 px-3 py-1.5 text-xs text-[#FFEBB9]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#EAB308]" />
+              <span>
+                <strong>Rule vs. Peak Model Signal:</strong> Incident classification{" "}
+                <span className="font-semibold">&ldquo;{incidentAttackType}&rdquo;</span> matched a multi-feature rule across top channels, while the single highest-error channel was{" "}
+                <span className="font-mono">{primary.feature}</span> ({inferFeatureHint(primary.feature)}).
+              </span>
+            </div>
+          )}
 
           {spreadNotice && (
             <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-white/8 bg-[#0B0D14]/80 px-3 py-1.5 text-xs text-[#C5CBD8]">

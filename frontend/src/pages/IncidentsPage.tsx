@@ -19,15 +19,17 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { SiemApiClient, severityBadgeClass } from "../api/client";
-import type { DeviceRecord, IncidentRecord, IncidentStatus, Severity } from "../api/types";
+import type { DeviceRecord, IncidentRecord, IncidentStatus, ModelName, Severity } from "../api/types";
 import { XaiPanel } from "../components/XaiPanel";
 import {
+  formatDateTimeCompact,
   formatDuration,
   formatHits,
   formatRelativeTime,
   formatShortTime,
   formatStatusLabel,
   formatTimestamp,
+  isFutureTimestamp,
   parseUtcIso,
 } from "../utils/format";
 import {
@@ -39,6 +41,9 @@ import {
 interface Props {
   client: SiemApiClient;
   incidents: IncidentRecord[];
+  incidentTotal: number;
+  statusCounts: Record<string, number>;
+  activeModel: ModelName;
   devices: DeviceRecord[];
   selectedId: number | null;
   onSelect: (id: number | null) => void;
@@ -86,18 +91,30 @@ function computeRiskPriority(inc: IncidentRecord, deviceCriticality: string): nu
   return sevWeight + critBonus + statusBonus;
 }
 
-export function IncidentsPage({ client, incidents, devices, selectedId, onSelect, onRefresh }: Props) {
+export function IncidentsPage({
+  client,
+  incidents,
+  incidentTotal,
+  statusCounts,
+  activeModel,
+  devices,
+  selectedId,
+  onSelect,
+  onRefresh,
+}: Props) {
   const [filter, setFilter] = useState<string>("OPEN");
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [sortMode, setSortMode] = useState<"risk" | "newest">("risk");
-  const [viewMode, setViewMode] = useState<"individual" | "chains">("individual");
+  // Default to Attack Chains so recurring alerts on one PLC collapse into prioritized cases
+  const [viewMode, setViewMode] = useState<"individual" | "chains">("chains");
   const [expandedChainKey, setExpandedChainKey] = useState<string | null>(null);
   const [search, setSearch] = useState<string>("");
 
   const [notes, setNotes] = useState<string>("");
   const [showNoteBox, setShowNoteBox] = useState<boolean>(false);
   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const [suppressOnFp, setSuppressOnFp] = useState<boolean>(true);
+  // Default OFF so an accidental False Positive click never silently hides critical alerts for 60m
+  const [suppressOnFp, setSuppressOnFp] = useState<boolean>(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<string>("");
@@ -138,7 +155,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
   }, [incidents]);
 
   const counts = useMemo(() => {
-    const map: Record<string, number> = {
+    const local: Record<string, number> = {
       ALL: incidents.length,
       OPEN: 0,
       INVESTIGATING: 0,
@@ -146,10 +163,16 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
       FALSE_POSITIVE: 0,
     };
     for (const inc of incidents) {
-      map[inc.status] = (map[inc.status] ?? 0) + 1;
+      local[inc.status] = (local[inc.status] ?? 0) + 1;
     }
-    return map;
-  }, [incidents]);
+    return {
+      ALL: statusCounts.ALL ?? local.ALL,
+      OPEN: statusCounts.OPEN ?? local.OPEN,
+      INVESTIGATING: statusCounts.INVESTIGATING ?? local.INVESTIGATING,
+      RESOLVED: statusCounts.RESOLVED ?? local.RESOLVED,
+      FALSE_POSITIVE: statusCounts.FALSE_POSITIVE ?? local.FALSE_POSITIVE,
+    };
+  }, [incidents, statusCounts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -475,7 +498,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
               onClick={() => setFilter(st)}
               className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                 filter === st
-                  ? "border-[#F9103A]/50 bg-[#F9103A]/15 text-[#F4F6FA]"
+                  ? "border-[#38BDF8]/55 bg-[#38BDF8]/15 text-[#E0F2FE]"
                   : "border-white/10 bg-[#101219] text-[#A3ABBD] hover:border-white/20 hover:text-[#F4F6FA]"
               }`}
             >
@@ -492,7 +515,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search device, zone, MITRE..."
-              className="w-52 rounded-lg border border-white/12 bg-[#0D1017] py-1.5 pl-8 pr-3 text-xs text-[#F4F6FA] placeholder-[#8E96AA] focus:border-[#F96246] focus:outline-none"
+              className="w-64 rounded-lg border border-white/12 bg-[#0D1017] py-1.5 pl-8 pr-3 text-xs text-[#F4F6FA] placeholder-[#8E96AA] focus:border-[#38BDF8] focus:outline-none"
             />
           </div>
 
@@ -534,6 +557,13 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
         </div>
       </div>
 
+      {incidentTotal > incidents.length && (
+        <div className="rounded-lg border border-white/10 bg-[#10131C] px-3.5 py-2 text-xs text-[#A3ABBD]">
+          Showing latest <span className="font-mono font-semibold text-[#F4F6FA]">{incidents.length}</span> of{" "}
+          <span className="font-mono font-semibold text-[#F4F6FA]">{incidentTotal}</span> total recorded incidents (status tab totals reflect all {incidentTotal} database records).
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* Left Queue Panel */}
         <div className="siem-card p-4 xl:col-span-5">
@@ -555,7 +585,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                   onClick={() => setViewMode("individual")}
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
                     viewMode === "individual"
-                      ? "bg-white/12 text-[#F4F6FA]"
+                      ? "bg-[#38BDF8]/20 text-[#E0F2FE]"
                       : "text-[#9AA2B5] hover:text-[#F4F6FA]"
                   }`}
                 >
@@ -566,7 +596,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                   onClick={() => setViewMode("chains")}
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
                     viewMode === "chains"
-                      ? "bg-[#F96246]/20 text-[#FFEBB9]"
+                      ? "bg-[#38BDF8]/20 text-[#E0F2FE]"
                       : "text-[#9AA2B5] hover:text-[#F4F6FA]"
                   }`}
                 >
@@ -584,7 +614,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                   type="checkbox"
                   checked={allVisibleSelected}
                   onChange={toggleSelectAllVisible}
-                  className="accent-[#F9103A]"
+                  className="accent-[#38BDF8]"
                 />
                 Select all actionable ({visibleActionableIds.length})
               </label>
@@ -618,7 +648,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                     key={group.key}
                     className={`rounded-xl border transition ${
                       group.incidents.some((i) => i.id === selected?.id)
-                        ? "border-[#F9103A]/55 bg-[#12151F]"
+                        ? "border-[#38BDF8]/60 bg-[#12151F]"
                         : "border-white/8 bg-[#0D1017]"
                     }`}
                   >
@@ -650,9 +680,12 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                             </span>
                           )}
                         </div>
-                        <span className="font-mono text-[11px] text-[#A3ABBD]">
-                          {formatRelativeTime(group.lastSeen)}
-                        </span>
+                        <div className="text-right font-mono text-[10px]">
+                          <div className={isFutureTimestamp(group.lastSeen) ? "text-[#EAB308]" : "text-[#A3ABBD]"}>
+                            {formatRelativeTime(group.lastSeen)}
+                          </div>
+                          <div className="text-[#8E96AA]">{formatDateTimeCompact(group.lastSeen)}</div>
+                        </div>
                       </div>
 
                       <div className="mt-1.5 flex items-baseline justify-between gap-2">
@@ -693,7 +726,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                             onClick={() => onSelect(inc.id)}
                             className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
                               selected?.id === inc.id
-                                ? "bg-[#F9103A]/15 text-[#F4F6FA]"
+                                ? "bg-[#38BDF8]/15 text-[#F4F6FA]"
                                 : "text-[#C5CBD8] hover:bg-white/5"
                             }`}
                           >
@@ -708,7 +741,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                               </span>
                             </span>
                             <span className="shrink-0 font-mono text-[10px] text-[#9AA2B5]">
-                              {formatShortTime(inc.last_seen)}
+                              {formatDateTimeCompact(inc.last_seen)}
                             </span>
                           </button>
                         ))}
@@ -743,12 +776,12 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                     }}
                     className={`w-full cursor-pointer rounded-xl border p-3.5 text-left transition ${
                       selected?.id === inc.id
-                        ? "border-[#F9103A]/60 bg-gradient-to-r from-[#F9103A]/12 to-[#13161F]"
+                        ? "border-[#38BDF8]/65 bg-gradient-to-r from-[#38BDF8]/12 to-[#13161F]"
                         : "border-white/8 bg-[#0D1017] hover:border-white/20"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {canSelect && (
                           <input
                             type="checkbox"
@@ -756,7 +789,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                             aria-label={`Select incident #${inc.id}`}
                             onClick={(e) => e.stopPropagation()}
                             onChange={() => toggleRowCheck(inc.id)}
-                            className="h-3.5 w-3.5 accent-[#F9103A]"
+                            className="h-3.5 w-3.5 accent-[#38BDF8]"
                           />
                         )}
                         <span
@@ -776,13 +809,20 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                           </span>
                         )}
                       </div>
-                      <span
+                      <div
                         title={`Last seen: ${formatTimestamp(inc.last_seen)}`}
-                        className="inline-flex items-center gap-1 font-mono text-[11px] text-[#A3ABBD]"
+                        className="shrink-0 text-right font-mono text-[10px]"
                       >
-                        <Clock className="h-3 w-3 text-[#8E96AA]" />
-                        {formatRelativeTime(inc.last_seen)}
-                      </span>
+                        <div
+                          className={`inline-flex items-center gap-1 ${
+                            isFutureTimestamp(inc.last_seen) ? "text-[#EAB308]" : "text-[#A3ABBD]"
+                          }`}
+                        >
+                          <Clock className="h-3 w-3" />
+                          {formatRelativeTime(inc.last_seen)}
+                        </div>
+                        <div className="text-[#8E96AA]">{formatDateTimeCompact(inc.last_seen)}</div>
+                      </div>
                     </div>
                     <div className="mt-1.5 flex items-baseline justify-between gap-2">
                       <span className="text-sm font-medium text-[#F4F6FA]">{inc.attack_type}</span>
@@ -790,14 +830,9 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                         #{inc.id} · {formatStatusLabel(inc.status)}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-xs text-[#A3ABBD]">
-                      <span>
-                        {inc.affected_device_name || "Unknown"} ({formatZoneShort(inc.affected_zone)}) ·{" "}
-                        <span className="text-[#FFEBB9]">{inc.mitre_id}</span> · {formatHits(inc.hit_count)}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#8E96AA]">
-                        {formatShortTime(inc.last_seen)}
-                      </span>
+                    <div className="mt-1 text-xs text-[#A3ABBD]">
+                      {inc.affected_device_name || "Unknown"} ({formatZoneShort(inc.affected_zone)}) ·{" "}
+                      <span className="text-[#FFEBB9]">{inc.mitre_id}</span> · {formatHits(inc.hit_count)}
                     </div>
                   </div>
                 );
@@ -829,6 +864,11 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#A855F7]/50 bg-[#A855F7]/15 px-2.5 py-0.5 text-xs font-semibold text-[#E9D5FF]">
                       <FlaskConical className="h-3 w-3" />
                       SIMULATED DRILL
+                    </span>
+                  )}
+                  {selected.model.toLowerCase() !== activeModel.toLowerCase() && (
+                    <span className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[11px] text-[#E0F2FE]">
+                      Historical · {selected.model.toUpperCase()} (Active: {activeModel.toUpperCase()})
                     </span>
                   )}
                   <span className="font-mono text-xs text-[#FFEBB9]">
@@ -918,9 +958,9 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                         type="checkbox"
                         checked={suppressOnFp}
                         onChange={(e) => setSuppressOnFp(e.target.checked)}
-                        className="accent-[#F9103A]"
+                        className="accent-[#38BDF8]"
                       />
-                      Auto-suppress similar alerts for 60m when marked False Positive
+                      Opt-in: auto-suppress similar alerts for 60m when marked False Positive
                     </label>
                     {feedback && <span className="font-medium text-[#FFEBB9]">{feedback}</span>}
                   </div>
@@ -965,7 +1005,7 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                           onClick={() => onSelect(item.id)}
                           className={`rounded-lg border px-2 py-1 text-left text-[11px] transition ${
                             item.id === selected.id
-                              ? "border-[#F9103A] bg-[#F9103A]/15 text-[#F4F6FA]"
+                              ? "border-[#38BDF8] bg-[#38BDF8]/15 text-[#F4F6FA]"
                               : "border-white/10 bg-[#0A0C12] text-[#C5CBD8] hover:border-white/25"
                           }`}
                         >
@@ -986,6 +1026,9 @@ export function IncidentsPage({ client, incidents, devices, selectedId, onSelect
                 xai={selected.xai}
                 peakScore={selected.peak_score}
                 threshold={selected.threshold}
+                incidentAttackType={selected.attack_type}
+                incidentModel={selected.model}
+                activeModel={activeModel}
               />
 
               {/* Recommended OT Response Playbook */}
