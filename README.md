@@ -43,7 +43,7 @@ Live Lab (SNMP v1/v2c + Cross-Platform ICMP/Ports + UDP Syslog :5514)
 - **Hybrid Detection (`Rule + Conduit Policy + ML Ensemble`):** Known high-confidence patterns (SNMP brute-force, unauthorized Modbus/SNMP writes, multi-port scans, link drops) and **IEC 62443 cross-segment conduit violations** (`Wastewater ↔ Potable Water`) fire deterministically, while subtle/unknown anomalies are caught by a **2-of-3 Deep Anomaly Ensemble** (`LSTM-AE + TranAD + GDN`). Every incident transparently reports its detection source (`HYBRID`, `CONDUIT`, `RULE`, or `ML`).
 - **Asset Vulnerability Intelligence (Siemens ProductCERT / CVE):** Enriches all 28 OT assets with vendor firmware metadata and matches unpatched advisories (e.g., `CVE-2022-38465` / `SSA-568427` CVSS 9.3 on `SIMATIC S7-1200 v4.4.1`, `CVE-2023-27997` CVSS 9.8 on unpatched firewalls), automatically elevating alerts on vulnerable controllers to **`NOW`** priority.
 - **False-Positive Engineering:** Combines **2-of-3 Ensemble consensus**, **K-of-N hysteresis filtering**, **POT (Extreme Value GPD) / Robust Percentile auto-calibration**, opt-in **60-minute FP signature suppression**, and **timed zone/device maintenance mutes** with mandatory change-ticket justification.
-- **Decision-First SOC Console (ISA-101 / ISA-18.2 Inspired):** Calm, uncluttered **React + TypeScript + Tailwind CSS** console featuring a single unified status strip, interactive IEC 62443 zone topology map, `Priority Triage — Start Here`, **Attack Chains** grouping by OT asset, **interactive MITRE OT response playbooks**, progressive-disclosure XAI (plain-language root cause + log-scaled horizontal baseline-multiple chart), isolated red-team **Attack Simulator** (`SIMULATED` tagging), safe bulk triage with mandatory reason + Undo, and constant-time API key **RBAC (`Admin` vs `Analyst`)**.
+- **Decision-First SOC Console (ISA-101 / ISA-18.2 Inspired):** Calm, uncluttered **React + TypeScript + Tailwind CSS** console featuring a single unified status strip, interactive IEC 62443 zone topology map, `Priority Triage — Start Here`, **Attack Chains** grouping by OT asset, **interactive MITRE OT response playbooks**, progressive-disclosure XAI (plain-language root cause + log-scaled horizontal baseline-multiple chart), isolated red-team **Attack Simulator** (`SIMULATED` tagging), safe bulk triage with mandatory reason + Undo, and hardened header-only API key **RBAC (`Admin` vs `Analyst`)**, SSRF-guarded async webhooks, IPv4 validation, and proxy-aware rate limiting.
 
 ---
 
@@ -101,7 +101,7 @@ npm run dev
 
 ### Tests, Retraining & Reproducible Benchmarks
 ```bash
-# Backend lint + 27 tests (API, RBAC, ML, Calibration, Evaluation, FP Controls, Hybrid Rules & CVE)
+# Backend lint + 34 tests (API, RBAC, SSRF, Rate Limiting, ML, Calibration, Evaluation, FP Controls, Hybrid Rules & CVE)
 cd backend
 ruff check app tests
 pytest -v
@@ -109,11 +109,26 @@ pytest -v
 # Re-run 10-seed benchmark sweep (writes backend/artifacts/benchmark_summary.json)
 python -m app.ml.sweep --seed 101 --n-seeds 10
 
-# Frontend typecheck, unit tests & production build
+# Frontend typecheck, 13 unit tests & production build
 cd ../frontend
 npm run typecheck && npm test && npm run build
 ```
 
-Default development API keys (override via `OT_SIEM_ADMIN_API_KEY` / `OT_SIEM_ANALYST_API_KEY`):
+Default development API keys (see [`.env.example`](.env.example); override via `OT_SIEM_ADMIN_API_KEY` / `OT_SIEM_ANALYST_API_KEY` — REST endpoints accept keys strictly via the `X-API-Key` header):
 - **Admin:** `dev-admin-key-change-me`
 - **Analyst:** `dev-analyst-key-change-me`
+
+---
+
+## Limitations & Production Roadmap
+
+This platform is designed as an end-to-end reference OT-SIEM architecture and benchmark suite. Key current boundaries and planned production upgrades:
+
+- **Sim-to-Real Validation:** The deep models and 10-seed benchmarks are trained and evaluated on the correlated AR(1) synthetic OT generator (`RealisticTelemetryGenerator`). Next milestone: external validation against real water-treatment ICS datasets (**SWaT** and **WADI**) to quantify real-world generalization.
+- **Fixed 28-Asset / 224-Channel ML Schema:** Newly registered devices via `POST /api/v1/devices` are tracked in asset inventory, CVE matching, and lab telemetry, while the pretrained neural weights expect the 28-device (`224`-channel) topology. Supporting dynamic plant topologies requires per-zone/device model partitioning or automated retraining triggers.
+- **Conduit Telemetry vs. Network DPI:** Cross-segment conduit violations (`OT-CONDUIT-001`) currently infer cross-segment intrusion from simultaneous multi-segment rule triggers rather than raw L3/L4 flow tuples. Production deployments should ingest NetFlow/IPFIX or passive Zeek/Modbus DPI spans.
+- **Horizontal Scaling & Migrations:** Collector loops, WebSocket fan-out, hysteresis filters, and rate-limit buckets currently run in-process for single-node Docker simplicity (and pretrained `.pt` weights totaling ~6.5 MB are bundled in-repo for zero-friction `docker compose up`). Multi-plant scale-out would split collectors via Redis Streams/Kafka, move time-series storage to PostgreSQL/TimescaleDB with Alembic migrations, and externalize model artifacts to an object store or Git LFS.
+
+## License
+
+Released under the [MIT License](LICENSE).
