@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildWsUrl, severityBadgeClass } from "./client";
+import { SiemApiClient, buildWsUrl, severityBadgeClass } from "./client";
 
 describe("SOC API client helpers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("builds secure and insecure WebSocket URLs with encoded API key", () => {
     expect(buildWsUrl("http://localhost:8000", "key+1")).toBe("ws://localhost:8000/ws/live?api_key=key%2B1");
     expect(buildWsUrl("https://siem.plant.local/", "abc")).toBe("wss://siem.plant.local/ws/live?api_key=abc");
@@ -16,5 +20,29 @@ describe("SOC API client helpers", () => {
     expect(severityBadgeClass("HIGH")).toContain("#F96246");
     expect(severityBadgeClass("MEDIUM")).toContain("#FFEBB9");
     expect(severityBadgeClass("LOW")).toContain("white/5");
+  });
+
+  it("sends X-API-Key header and extracts FastAPI error details", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ total: 1, items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const client = new SiemApiClient("http://localhost:8000", "secret-key");
+    const res = await client.getIncidents("OPEN", 25);
+    expect(res.total).toBe(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/incidents?limit=25&status=OPEN",
+      expect.objectContaining({
+        headers: expect.objectContaining({ "X-API-Key": "secret-key" }),
+      })
+    );
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Admin privileges required" }), { status: 403 })
+    );
+    await expect(client.resetState()).rejects.toThrow("Admin privileges required");
   });
 });
