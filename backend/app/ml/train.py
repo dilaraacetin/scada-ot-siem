@@ -1,10 +1,11 @@
-"""Reproducible, leakage-free mini-batch trainer for all four OT anomaly models.
+"""Reproducible, leakage-free mini-batch trainer delegating to registered DetectorStrategies.
 
 Improvements over legacy full-batch training:
   - In-memory RealisticTelemetryGenerator (zero train/serve skew, ~20x faster data prep).
   - Mini-batch DataLoader (batch_size=64) with AdamW, CosineAnnealingLR, gradient clipping,
     and validation-loss early stopping with patience.
   - Chronological train/val/test split with window-sized gap; Preprocessor fit on train only.
+  - Open/Closed Strategy Pattern: new models train without editing this file.
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from app.collectors.realistic_feeder import RealisticTelemetryGenerator
-from app.ml.architectures import GDN, LSTMAE, AnomalyTransformer, TranAD, symmetric_kl
 from app.ml.constants import (
     ALLOWED_MODELS,
     DEFAULT_DEVICE_IDS,
@@ -30,12 +30,15 @@ from app.ml.constants import (
     build_channel_names,
 )
 from app.ml.preprocessing import Preprocessor
+from app.ml.strategies import (
+    DETECTOR_STRATEGIES,
+    compute_gdn_norm,
+    get_detector_strategy,
+    make_windows,
+)
 
 DEFAULT_CFG: dict[str, dict[str, Any]] = {
-    "gdn": {"win": 15, "emb": 48, "topk": 15, "lr": 2e-3, "epochs": 35, "batch_size": 64, "patience": 8},
-    "tranad": {"win": 10, "lr": 1e-3, "epochs": 35, "batch_size": 64, "patience": 8},
-    "lstmae": {"win": 15, "hid": 128, "lr": 2e-3, "epochs": 35, "batch_size": 64, "patience": 8},
-    "anomtrans": {"win": 30, "d": 128, "k": 1.0, "lr": 1e-3, "epochs": 30, "batch_size": 64, "patience": 8},
+    name: dict(strategy.default_train_config) for name, strategy in DETECTOR_STRATEGIES.items()
 }
 
 
@@ -48,11 +51,6 @@ def temporal_split(
     va = (n_train + gap, n_train + gap + n_val)
     te = (va[1] + gap, n)
     return tr, va, te
-
-
-def make_windows(xn: np.ndarray, win: int, stride: int = 1) -> np.ndarray:
-    out = [xn[i - win : i] for i in range(win, len(xn) + 1, stride)]
-    return np.stack(out).astype(np.float32) if out else np.empty((0, win, xn.shape[1]), dtype=np.float32)
 
 
 def _train_minibatch(
@@ -136,72 +134,21 @@ def train_single_model(
     seed: int,
 ) -> tuple[nn.Module, dict[str, Any]]:
     torch.manual_seed(seed)
+    strategy = get_detector_strategy(name)
     win = int(cfg["win"])
     n_ch = int(x_tr.shape[1])
     bs = int(cfg.get("batch_size", 64))
-    mse = nn.MSELoss()
 
-    if name == "gdn":
-        w_tr = make_windows(x_tr, win + 1)
-        w_va = make_windows(x_va, win + 1)
-        tr_l, va_l = _make_loaders(
-            (torch.from_numpy(w_tr[:, :-1]), torch.from_numpy(w_tr[:, -1])),
-            (torch.from_numpy(w_va[:, :-1]), torch.from_numpy(w_va[:, -1])),
-            bs,
-            seed,
-        )
-        model: nn.Module = GDN(n_ch, win, int(cfg["emb"]), int(cfg["topk"]))
-        return _train_minibatch(model, tr_l, va_l, lambda m, b, _ep: mse(m(b[0]), b[1]), cfg)
-
-    w_tr = make_windows(x_tr, win)
-    w_va = make_windows(x_va, win)
-    tr_l, va_l = _make_loaders((torch.from_numpy(w_tr),), (torch.from_numpy(w_va),), bs, seed)
-
-    if name == "lstmae":
-        model = LSTMAE(n_ch, int(cfg.get("hid", 128)))
-        return _train_minibatch(model, tr_l, va_l, lambda m, b, _ep: mse(m(b[0]), b[0]), cfg)
-
-    if name == "tranad":
-        model = TranAD(n_ch, win)
-
-        def tranad_loss(m: nn.Module, b: tuple[torch.Tensor, ...], ep: int) -> torch.Tensor:
-            o1, o2 = m(b[0])
-            w1 = 1.0 / ep
-            return w1 * mse(o1, b[0]) + (1.0 - w1) * mse(o2, b[0])
-
-        return _train_minibatch(model, tr_l, va_l, tranad_loss, cfg)
-
-    if name == "anomtrans":
-        model = AnomalyTransformer(n_ch, win, int(cfg.get("d", 128)))
-        k_weight = float(cfg.get("k", 1.0))
-
-        def at_loss(m: nn.Module, b: tuple[torch.Tensor, ...], _ep: int) -> torch.Tensor:
-            out, s_mat, p_mat = m(b[0])
-            rec = mse(out, b[0])
-            disc = symmetric_kl(p_mat, s_mat).mean()
-            return rec + k_weight * disc
-
-        return _train_minibatch(model, tr_l, va_l, at_loss, cfg)
-
-    raise ValueError(f"Unknown model: {name}")
-
-
-@torch.no_grad()
-def compute_gdn_norm(model: nn.Module, x_va: np.ndarray, win: int) -> tuple[np.ndarray, np.ndarray]:
-    """Compute validation-slice median/IQR error scale for GDN."""
-    model.eval()
-    w_va = make_windows(x_va, win + 1)
-    if len(w_va) == 0:
-        n_ch = x_va.shape[1]
-        return np.zeros(n_ch, dtype=np.float32), np.ones(n_ch, dtype=np.float32)
-    preds = model(torch.from_numpy(w_va[:, :-1])).cpu().numpy()
-    errs = np.abs(preds - w_va[:, -1])
-    med = np.median(errs, axis=0)
-    iqr = np.percentile(errs, 75, axis=0) - np.percentile(errs, 25, axis=0)
-    std = np.std(errs, axis=0)
-    # Prevent sparse channels (where q75 == q25 == 0) from exploding by 1e6x on routine events
-    scale = np.maximum(iqr, np.maximum(std, 0.05))
-    return med.astype(np.float32), scale.astype(np.float32)
+    tr_tensors, va_tensors = strategy.make_training_tensors(x_tr, x_va, win)
+    tr_l, va_l = _make_loaders(tr_tensors, va_tensors, bs, seed)
+    model = strategy.build_model(n_ch, cfg)
+    return _train_minibatch(
+        model,
+        tr_l,
+        va_l,
+        lambda m, b, ep: strategy.compute_loss(m, b, ep, cfg),
+        cfg,
+    )
 
 
 def run_training(
@@ -211,10 +158,11 @@ def run_training(
     models: list[str] | None = None,
     epochs_override: int | None = None,
 ) -> dict[str, Any]:
-    """Train requested models on RealisticTelemetryGenerator and write artifacts to ``out_dir``."""
+    """Train requested registered models on RealisticTelemetryGenerator and write artifacts."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     target_models = list(models or ALLOWED_MODELS)
+    strategies = {m: get_detector_strategy(m) for m in target_models}
 
     random.seed(seed)
     np.random.seed(seed)
@@ -223,7 +171,7 @@ def run_training(
     gen = RealisticTelemetryGenerator(device_ids=DEFAULT_DEVICE_IDS, seed=seed)
     _, x_raw = gen.generate_matrix(minutes=minutes)
 
-    gap = max(int(DEFAULT_CFG[m]["win"]) for m in target_models)
+    gap = max(int(strategies[m].default_train_config["win"]) for m in target_models)
     (a, b), (c, d), (e, f) = temporal_split(len(x_raw), train_frac=0.6, val_frac=0.2, gap=gap)
 
     pre = Preprocessor().fit(x_raw[a:b])
@@ -233,7 +181,8 @@ def run_training(
 
     results: dict[str, Any] = {}
     for name in target_models:
-        cfg = dict(DEFAULT_CFG[name])
+        strategy = strategies[name]
+        cfg = dict(strategy.default_train_config)
         if epochs_override is not None:
             cfg["epochs"] = int(epochs_override)
         t0 = time.time()
@@ -241,12 +190,11 @@ def run_training(
         elapsed = time.time() - t0
 
         torch.save(model.state_dict(), out / f"{name}.pt")
-        save_cfg = {k: v for k, v in cfg.items() if k not in ("lr", "epochs", "batch_size", "patience")}
+        save_cfg = {
+            k: v for k, v in cfg.items() if k not in ("lr", "epochs", "batch_size", "patience")
+        }
         (out / f"{name}_cfg.json").write_text(json.dumps(save_cfg, indent=2), encoding="utf-8")
-
-        if name == "gdn":
-            med, iqr = compute_gdn_norm(model, x_va, int(cfg["win"]))
-            np.savez(out / "gdn_norm.npz", med=med, iqr=iqr)
+        strategy.save_extras(model, x_va, cfg, out)
 
         results[name] = {
             "cfg": cfg,
@@ -303,6 +251,15 @@ def main() -> None:
     )
     print(json.dumps(summary["models"], indent=2))
 
+
+__all__ = [
+    "DEFAULT_CFG",
+    "compute_gdn_norm",
+    "make_windows",
+    "run_training",
+    "temporal_split",
+    "train_single_model",
+]
 
 if __name__ == "__main__":
     main()

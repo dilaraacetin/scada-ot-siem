@@ -6,12 +6,21 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import torch
+import torch.nn as nn
 
 from app.collectors.realistic_feeder import RealisticTelemetryGenerator
 from app.ml.constants import ALLOWED_MODELS
 from app.ml.data_quality import summarize_matrix_quality
 from app.ml.preprocessing import Preprocessor
 from app.ml.registry import ModelRegistry
+from app.ml.strategies import (
+    DetectorStrategy,
+    InferenceOutput,
+    register_detector,
+    unregister_detector,
+)
+from app.ml.train import run_training
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 
@@ -121,3 +130,53 @@ def test_registry_is_thread_safe_across_concurrent_model_calls() -> None:
         by_model.setdefault(m, set()).add(round(s, 6))
     for m in ALLOWED_MODELS:
         assert len(by_model[m]) == 1
+
+
+def test_custom_detector_strategy_plugs_into_train_and_registry(tmp_path: Path) -> None:
+    """OCP verification: a brand-new DetectorStrategy trains and scores with zero core edits."""
+
+    class _MiniLinearAE(nn.Module):
+        def __init__(self, n_ch: int) -> None:
+            super().__init__()
+            self.net = nn.Sequential(nn.Linear(n_ch, 16), nn.ReLU(), nn.Linear(16, n_ch), nn.Sigmoid())
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.net(x)
+
+    class _MiniStrategy(DetectorStrategy):
+        name = "mini_ae"
+        default_train_config = {"win": 8, "lr": 1e-2, "epochs": 2, "batch_size": 32, "patience": 2}
+
+        def build_model(self, n_channels: int, cfg: dict) -> nn.Module:
+            return _MiniLinearAE(n_channels)
+
+        def compute_loss(self, model: nn.Module, batch: tuple[torch.Tensor, ...], epoch: int, cfg: dict) -> torch.Tensor:
+            return nn.functional.mse_loss(model(batch[0]), batch[0])
+
+        def score_window(self, model: nn.Module, arr: np.ndarray, win: int, extras: dict) -> InferenceOutput:
+            out = model(torch.from_numpy(arr[-win:][None, :, :])).detach().cpu().numpy()[0, -1]
+            err = ((out - arr[-1]) ** 2).astype(np.float64)
+            return InferenceOutput(
+                model=self.name,
+                score=float(err.mean()),
+                per_feature_error=err,
+                expected_norm=out.astype(np.float32),
+                observed_norm=arr[-1].astype(np.float32),
+                extra={"custom": True},
+            )
+
+    register_detector(_MiniStrategy())
+    try:
+        run_training(out_dir=tmp_path, minutes=160, seed=9, models=["mini_ae"], epochs_override=2)
+        reg = ModelRegistry(tmp_path)
+        assert "mini_ae" in reg.available_models()
+        gen = RealisticTelemetryGenerator(seed=9)
+        _, x_raw = gen.generate_matrix(minutes=20)
+        xn = reg.preprocessor.transform_matrix(x_raw)
+        inf = reg.score_and_explain("mini_ae", xn)
+        assert inf is not None
+        assert inf.model == "mini_ae"
+        assert inf.extra["custom"] is True
+        assert inf.per_feature_error.shape == (reg.n_channels,)
+    finally:
+        unregister_detector("mini_ae")

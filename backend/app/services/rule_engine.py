@@ -1,15 +1,18 @@
 """Hybrid OT/ICS deterministic signature rules and IEC 62443 zone-to-zone conduit policy engine.
 
-Runs alongside the semi-supervised ML Ensemble so:
-  - Known high-confidence OT signatures and zone conduit violations fire deterministically.
-  - Novel / subtle / multi-channel drifts are captured by the ML Ensemble.
+Designed around an Open/Closed ``RuleEngine`` registry:
+  - Built-in OT signatures (``OT-SIG-001..004``) and IEC 62443 cross-segment conduit policy
+    (``OT-CONDUIT-001``) run deterministically alongside the ML Ensemble.
+  - New OT signatures can be registered via ``RuleEngine.register_rule(...)`` without modifying
+    evaluation logic.
   - Incidents transparently report ``detection_source``: ``HYBRID``, ``RULE``, ``CONDUIT``, or ``ML``.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -118,21 +121,224 @@ class RuleMatch:
     evidence: str
 
 
+@dataclass(frozen=True)
+class DeviceTelemetryContext:
+    """Per-device snapshot of raw 1-minute OT telemetry passed to signature rules."""
+
+    device_id: int
+    device_name: str
+    device_type: str
+    zone: str
+    features: dict[str, float]
+
+
+class DeviceSignatureRule(Protocol):
+    """Protocol for pluggable per-device OT signature rules."""
+
+    rule_id: str
+
+    def evaluate(self, ctx: DeviceTelemetryContext) -> RuleMatch | None: ...
+
+
+@dataclass(frozen=True)
+class DeclarativeSignatureRule:
+    """Composable rule evaluating a predicate and evidence formatter on device telemetry."""
+
+    rule_id: str
+    title: str
+    protocol: str
+    severity: str
+    predicate: Callable[[DeviceTelemetryContext], bool]
+    evidence_fn: Callable[[DeviceTelemetryContext], str]
+    attack_type_fn: Callable[[DeviceTelemetryContext], str]
+    category: str = "signature"
+
+    def evaluate(self, ctx: DeviceTelemetryContext) -> RuleMatch | None:
+        if not self.predicate(ctx):
+            return None
+        return RuleMatch(
+            rule_id=self.rule_id,
+            category=self.category,
+            title=self.title,
+            attack_type=self.attack_type_fn(ctx),
+            protocol=self.protocol,
+            severity=self.severity,
+            device_id=ctx.device_id,
+            device_name=ctx.device_name,
+            zone=ctx.zone,
+            evidence=self.evidence_fn(ctx),
+        )
+
+
 _SEV_ORDER = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 
 
-def list_conduit_policies() -> list[dict[str, str]]:
+def _builtin_signature_rules() -> list[DeviceSignatureRule]:
     return [
-        {
-            "policy_id": p.policy_id,
-            "source_zone": p.source_zone,
-            "target_zone": p.target_zone,
-            "action": p.action,
-            "protocols": p.protocols,
-            "rationale": p.rationale,
-        }
-        for p in CONDUIT_POLICIES
+        DeclarativeSignatureRule(
+            rule_id="OT-SIG-002",
+            title="Unauthorized Control / Modbus Write Burst",
+            protocol="MODBUS",
+            severity="CRITICAL",
+            predicate=lambda c: (
+                c.features.get("snmp_setreq", 0.0) >= 12.0
+                and c.features.get("syslog_warn", 0.0) >= 3.0
+            ),
+            attack_type_fn=lambda _c: "Modbus Write Command Anomaly",
+            evidence_fn=lambda c: (
+                f"snmp_setreq={c.features.get('snmp_setreq', 0.0):.0f}/min and "
+                f"syslog_warn={c.features.get('syslog_warn', 0.0):.0f}/min on {c.device_name}"
+            ),
+        ),
+        DeclarativeSignatureRule(
+            rule_id="OT-SIG-001",
+            title="SNMP Invalid Community Burst",
+            protocol="SNMP/SCADA",
+            severity="HIGH",
+            predicate=lambda c: c.features.get("snmp_badcomm", 0.0) >= 20.0,
+            attack_type_fn=lambda c: (
+                "Unauthorized PLC Access Attempt"
+                if c.device_type == "plc"
+                else "SNMP Unauthorized Query"
+            ),
+            evidence_fn=lambda c: (
+                f"snmp_badcomm={c.features.get('snmp_badcomm', 0.0):.0f} failures/min on {c.device_name}"
+            ),
+        ),
+        DeclarativeSignatureRule(
+            rule_id="OT-SIG-003",
+            title="Unexpected Exposed OT Ports / Scan",
+            protocol="ICMP/TCP/SNMP",
+            severity="MEDIUM",
+            predicate=lambda c: c.features.get("ping_ports", 0.0) >= 4.0,
+            attack_type_fn=lambda _c: "Network Scan Activity",
+            evidence_fn=lambda c: (
+                f"ping_ports={c.features.get('ping_ports', 0.0):.0f} exposed ports detected on {c.device_name}"
+            ),
+        ),
+        DeclarativeSignatureRule(
+            rule_id="OT-SIG-004",
+            title="Severe OT Availability / Link Loss",
+            protocol="ICMP/SNMP",
+            severity="HIGH",
+            predicate=lambda c: c.features.get("ping_loss", 0.0) >= 60.0,
+            attack_type_fn=lambda _c: "SNMP Interface Status Change",
+            evidence_fn=lambda c: (
+                f"ping_loss={c.features.get('ping_loss', 0.0):.0f}% packet loss on {c.device_name}"
+            ),
+        ),
     ]
+
+
+class RuleEngine:
+    """Extensible OT signature & IEC 62443 conduit policy evaluator."""
+
+    def __init__(
+        self,
+        signature_rules: list[DeviceSignatureRule] | None = None,
+        conduit_policies: tuple[ConduitPolicyRule, ...] = CONDUIT_POLICIES,
+    ) -> None:
+        self._signature_rules: list[DeviceSignatureRule] = (
+            list(signature_rules) if signature_rules is not None else _builtin_signature_rules()
+        )
+        self._conduit_policies: tuple[ConduitPolicyRule, ...] = conduit_policies
+
+    def register_rule(self, rule: DeviceSignatureRule) -> None:
+        """Append or replace a per-device signature rule by ``rule_id``."""
+        self._signature_rules = [r for r in self._signature_rules if r.rule_id != rule.rule_id]
+        self._signature_rules.append(rule)
+
+    def registered_rule_ids(self) -> list[str]:
+        return [r.rule_id for r in self._signature_rules]
+
+    def list_conduit_policies(self) -> list[dict[str, str]]:
+        return [
+            {
+                "policy_id": p.policy_id,
+                "source_zone": p.source_zone,
+                "target_zone": p.target_zone,
+                "action": p.action,
+                "protocols": p.protocols,
+                "rationale": p.rationale,
+            }
+            for p in self._conduit_policies
+        ]
+
+    def evaluate(
+        self,
+        raw_row: np.ndarray,
+        channel_names: list[str],
+        devices_by_id: dict[int, Device],
+    ) -> list[RuleMatch]:
+        """Evaluate all registered per-device signatures and cross-segment conduit checks."""
+        by_dev: dict[int, dict[str, float]] = {}
+        for idx, ch in enumerate(channel_names):
+            if idx >= len(raw_row):
+                break
+            did, feat = parse_channel_name(ch)
+            if did is None:
+                continue
+            by_dev.setdefault(did, {})[feat] = float(raw_row[idx])
+
+        matches: list[RuleMatch] = []
+        active_ww_zones: set[str] = set()
+        active_dw_zones: set[str] = set()
+
+        for did, feats in by_dev.items():
+            dev = devices_by_id.get(did)
+            ctx = DeviceTelemetryContext(
+                device_id=did,
+                device_name=dev.name if dev else f"Device {did}",
+                device_type=dev.device_type if dev else "unknown",
+                zone=dev.zone if dev else "Unknown",
+                features=feats,
+            )
+
+            triggered_this_dev = False
+            for rule in self._signature_rules:
+                hit = rule.evaluate(ctx)
+                if hit is not None:
+                    triggered_this_dev = True
+                    matches.append(hit)
+
+            if triggered_this_dev:
+                if "Wastewater" in ctx.zone:
+                    active_ww_zones.add(ctx.zone)
+                elif "Potable" in ctx.zone:
+                    active_dw_zones.add(ctx.zone)
+
+        # OT-CONDUIT-001: Cross-segment simultaneous intrusion spanning Wastewater & Potable Water
+        if active_ww_zones and active_dw_zones and matches:
+            first = matches[0]
+            matches.insert(
+                0,
+                RuleMatch(
+                    rule_id="OT-CONDUIT-001",
+                    category="conduit",
+                    title="Cross-Segment IEC 62443 Conduit Policy Violation",
+                    attack_type="Network Scan Activity",
+                    protocol="IEC62443-CONDUIT",
+                    severity="CRITICAL",
+                    device_id=first.device_id,
+                    device_name=first.device_name,
+                    zone=first.zone,
+                    evidence=(
+                        f"Policy POL-SEG-DENY-01 violated: simultaneous intrusion signals across "
+                        f"Wastewater ({', '.join(sorted(active_ww_zones))}) and "
+                        f"Potable Water ({', '.join(sorted(active_dw_zones))}) segments."
+                    ),
+                ),
+            )
+
+        matches.sort(key=lambda r: -_SEV_ORDER.get(r.severity, 0))
+        return matches
+
+
+DEFAULT_RULE_ENGINE = RuleEngine()
+
+
+def list_conduit_policies() -> list[dict[str, str]]:
+    return DEFAULT_RULE_ENGINE.list_conduit_policies()
 
 
 def evaluate_hybrid_rules(
@@ -140,134 +346,8 @@ def evaluate_hybrid_rules(
     channel_names: list[str],
     devices_by_id: dict[int, Device],
 ) -> list[RuleMatch]:
-    """Evaluate deterministic OT signature rules and IEC 62443 conduit isolation checks on one window."""
-    # Aggregate per-device feature values from the latest 1-minute raw telemetry row
-    by_dev: dict[int, dict[str, float]] = {}
-    for idx, ch in enumerate(channel_names):
-        if idx >= len(raw_row):
-            break
-        did, feat = parse_channel_name(ch)
-        if did is None:
-            continue
-        by_dev.setdefault(did, {})[feat] = float(raw_row[idx])
-
-    matches: list[RuleMatch] = []
-    active_ww_zones: set[str] = set()
-    active_dw_zones: set[str] = set()
-
-    for did, feats in by_dev.items():
-        dev = devices_by_id.get(did)
-        dev_name = dev.name if dev else f"Device {did}"
-        zone = dev.zone if dev else "Unknown"
-
-        setreq = feats.get("snmp_setreq", 0.0)
-        badcomm = feats.get("snmp_badcomm", 0.0)
-        ports = feats.get("ping_ports", 0.0)
-        loss = feats.get("ping_loss", 0.0)
-        syslog_w = feats.get("syslog_warn", 0.0)
-
-        triggered_this_dev = False
-
-        # OT-SIG-002: High-confidence unauthorized control / Modbus write burst
-        if setreq >= 12.0 and syslog_w >= 3.0:
-            triggered_this_dev = True
-            matches.append(
-                RuleMatch(
-                    rule_id="OT-SIG-002",
-                    category="signature",
-                    title="Unauthorized Control / Modbus Write Burst",
-                    attack_type="Modbus Write Command Anomaly",
-                    protocol="MODBUS",
-                    severity="CRITICAL",
-                    device_id=did,
-                    device_name=dev_name,
-                    zone=zone,
-                    evidence=f"snmp_setreq={setreq:.0f}/min and syslog_warn={syslog_w:.0f}/min on {dev_name}",
-                )
-            )
-        # OT-SIG-001: SNMP community brute-force / invalid credential burst
-        if badcomm >= 20.0:
-            triggered_this_dev = True
-            matches.append(
-                RuleMatch(
-                    rule_id="OT-SIG-001",
-                    category="signature",
-                    title="SNMP Invalid Community Burst",
-                    attack_type="Unauthorized PLC Access Attempt" if (dev and dev.device_type == "plc") else "SNMP Unauthorized Query",
-                    protocol="SNMP/SCADA",
-                    severity="HIGH",
-                    device_id=did,
-                    device_name=dev_name,
-                    zone=zone,
-                    evidence=f"snmp_badcomm={badcomm:.0f} failures/min on {dev_name}",
-                )
-            )
-        # OT-SIG-003: Multi-port OT reconnaissance scan
-        if ports >= 4.0:
-            triggered_this_dev = True
-            matches.append(
-                RuleMatch(
-                    rule_id="OT-SIG-003",
-                    category="signature",
-                    title="Unexpected Exposed OT Ports / Scan",
-                    attack_type="Network Scan Activity",
-                    protocol="ICMP/TCP/SNMP",
-                    severity="MEDIUM",
-                    device_id=did,
-                    device_name=dev_name,
-                    zone=zone,
-                    evidence=f"ping_ports={ports:.0f} exposed ports detected on {dev_name}",
-                )
-            )
-        # OT-SIG-004: Severe OT link loss / availability degradation
-        if loss >= 60.0:
-            triggered_this_dev = True
-            matches.append(
-                RuleMatch(
-                    rule_id="OT-SIG-004",
-                    category="signature",
-                    title="Severe OT Availability / Link Loss",
-                    attack_type="SNMP Interface Status Change",
-                    protocol="ICMP/SNMP",
-                    severity="HIGH",
-                    device_id=did,
-                    device_name=dev_name,
-                    zone=zone,
-                    evidence=f"ping_loss={loss:.0f}% packet loss on {dev_name}",
-                )
-            )
-
-        if triggered_this_dev:
-            if "Wastewater" in zone:
-                active_ww_zones.add(zone)
-            elif "Potable" in zone:
-                active_dw_zones.add(zone)
-
-    # OT-CONDUIT-001: Cross-segment simultaneous intrusion spanning Wastewater & Potable Water zones
-    if active_ww_zones and active_dw_zones:
-        first = matches[0]
-        matches.insert(
-            0,
-            RuleMatch(
-                rule_id="OT-CONDUIT-001",
-                category="conduit",
-                title="Cross-Segment IEC 62443 Conduit Policy Violation",
-                attack_type="Network Scan Activity",
-                protocol="IEC62443-CONDUIT",
-                severity="CRITICAL",
-                device_id=first.device_id,
-                device_name=first.device_name,
-                zone=first.zone,
-                evidence=(
-                    f"Policy POL-SEG-DENY-01 violated: simultaneous intrusion signals across "
-                    f"Wastewater ({', '.join(sorted(active_ww_zones))}) and "
-                    f"Potable Water ({', '.join(sorted(active_dw_zones))}) segments."
-                ),
-            ),
-        )
-
-    matches.sort(key=lambda r: -_SEV_ORDER.get(r.severity, 0))
-    return matches
+    """Evaluate deterministic OT signature rules and IEC 62443 conduit isolation checks."""
+    return DEFAULT_RULE_ENGINE.evaluate(raw_row, channel_names, devices_by_id)
 
 
 def serialize_rule_matches(matches: list[RuleMatch]) -> list[dict[str, Any]]:

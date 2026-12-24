@@ -14,8 +14,13 @@ from app.collectors.realistic_feeder import RealisticTelemetryGenerator
 from app.collectors.snmp_client import (
     _build_get_request,
     _build_getnext_request,
+    _decode_oid,
     _encode_integer,
+    _encode_length,
     _encode_oid,
+    _encode_sequence,
+    _encode_string,
+    _parse_response,
 )
 from app.collectors.syslog_listener import parse_syslog_packet
 from app.core.database import build_engine, init_db
@@ -134,6 +139,14 @@ def test_snmp_client_ber_encoding_and_request_builder() -> None:
     nxt_pkt, nxt_id = _build_getnext_request("public", "1.3.6.1.2.1.11", request_id=99, version=1)
     assert nxt_id == 99
     assert b"\xa1" in nxt_pkt  # GetNextRequest PDU tag
+
+    # OID decode round-trip & GetResponse parser verification
+    assert _decode_oid(oid_bytes[2:]) == "1.3.6.1.2.1.11.1.0"
+    varbind = _encode_sequence(_encode_oid("1.3.6.1.2.1.11.1.0") + _encode_integer(1234))
+    pdu_body = _encode_integer(42) + _encode_integer(0) + _encode_integer(0) + _encode_sequence(varbind)
+    pdu = b"\xa2" + _encode_length(len(pdu_body)) + pdu_body
+    resp_pkt = _encode_sequence(_encode_integer(1) + _encode_string("public") + pdu)
+    assert _parse_response(resp_pkt) == [("1.3.6.1.2.1.11.1.0", 1234)]
 
 
 def test_randomized_attack_targets_span_beyond_first_station() -> None:

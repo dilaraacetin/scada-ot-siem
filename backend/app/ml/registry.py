@@ -1,4 +1,4 @@
-"""Thread-safe, stateless ModelRegistry with single-pass scoring and feature attribution.
+"""Thread-safe, stateless ModelRegistry powered by the Open/Closed DetectorStrategy registry.
 
 Fixes three P0 issues from the legacy implementation:
   1. GDN XAI previously called ``.mean(axis=0)`` on a 1D (224,) error vector, collapsing it
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,21 +25,19 @@ import torch.nn as nn
 if hasattr(torch.backends, "mkldnn"):
     torch.backends.mkldnn.enabled = False
 
-from app.ml.architectures import (
-    GDN,
-    LSTMAE,
-    AnomalyTransformer,
-    TranAD,
-    symmetric_kl,
-    topk_feature_mean,
-)
 from app.ml.constants import (
-    ALLOWED_MODELS,
     DEFAULT_DEVICE_IDS,
     ENSEMBLE_MEMBERS,
     build_channel_names,
 )
 from app.ml.preprocessing import Preprocessor
+from app.ml.strategies import (
+    DetectorStrategy,
+    InferenceOutput,
+    get_detector_strategy,
+    registered_detector_names,
+    safe_float,
+)
 
 
 @dataclass(frozen=True)
@@ -48,31 +46,12 @@ class LoadedModel:
     model: nn.Module
     win: int
     config: dict[str, Any]
-    gdn_med: np.ndarray | None = None
-    gdn_iqr: np.ndarray | None = None
-
-
-@dataclass(frozen=True)
-class InferenceOutput:
-    """Result of a single forward pass: scalar score + full 224-channel attribution."""
-
-    model: str
-    score: float
-    per_feature_error: np.ndarray  # shape: [C]
-    expected_norm: np.ndarray  # shape: [C], normalized [0, 1]
-    observed_norm: np.ndarray  # shape: [C], normalized [0, 1]
-    extra: dict[str, Any]
-
-
-def _safe_float(val: float) -> float:
-    f = float(val)
-    if np.isnan(f) or np.isinf(f):
-        return 0.0
-    return f
+    strategy: DetectorStrategy
+    extras: dict[str, Any] = field(default_factory=dict)
 
 
 class ModelRegistry:
-    """Loads all available models into memory once and serves thread-safe inference."""
+    """Loads all registered detector artifacts into memory once and serves thread-safe inference."""
 
     def __init__(self, models_dir: str | Path) -> None:
         self.models_dir = Path(models_dir)
@@ -97,7 +76,7 @@ class ModelRegistry:
         self._load_all()
 
     def _load_all(self) -> None:
-        for name in ALLOWED_MODELS:
+        for name in registered_detector_names():
             pt_path = self.models_dir / f"{name}.pt"
             cfg_path = self.models_dir / f"{name}_cfg.json"
             if not (pt_path.exists() and cfg_path.exists()):
@@ -105,37 +84,22 @@ class ModelRegistry:
             self._models[name] = self._load_one(name, pt_path, cfg_path)
 
     def _load_one(self, name: str, pt_path: Path, cfg_path: Path) -> LoadedModel:
+        strategy = get_detector_strategy(name)
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         win = int(cfg["win"])
-        gdn_med = None
-        gdn_iqr = None
-
-        if name == "gdn":
-            model: nn.Module = GDN(self.n_channels, win, int(cfg["emb"]), int(cfg["topk"]))
-            gn_path = self.models_dir / "gdn_norm.npz"
-            if gn_path.exists():
-                gn = np.load(gn_path, allow_pickle=False)
-                gdn_med = gn["med"].astype(np.float32)
-                gdn_iqr = np.maximum(gn["iqr"].astype(np.float32), 1e-6)
-        elif name == "tranad":
-            model = TranAD(self.n_channels, win)
-        elif name == "lstmae":
-            model = LSTMAE(self.n_channels, int(cfg.get("hid", 128)))
-        elif name == "anomtrans":
-            model = AnomalyTransformer(self.n_channels, win, int(cfg.get("d", 128)))
-        else:
-            raise ValueError(f"Unsupported model: {name}")
+        model = strategy.build_model(self.n_channels, cfg)
+        extras = strategy.load_extras(self.models_dir, cfg)
 
         state = torch.load(pt_path, map_location="cpu", weights_only=True)
         model.load_state_dict(state)
         model.eval()
         return LoadedModel(
-            name=name,
+            name=strategy.name,
             model=model,
             win=win,
             config=cfg,
-            gdn_med=gdn_med,
-            gdn_iqr=gdn_iqr,
+            strategy=strategy,
+            extras=extras,
         )
 
     def reload(self) -> None:
@@ -143,7 +107,7 @@ class ModelRegistry:
         with self._lock:
             self.preprocessor = Preprocessor.load(self.models_dir / "norm_stats.npz")
             new_models: dict[str, LoadedModel] = {}
-            for name in ALLOWED_MODELS:
+            for name in registered_detector_names():
                 pt_path = self.models_dir / f"{name}.pt"
                 cfg_path = self.models_dir / f"{name}_cfg.json"
                 if pt_path.exists() and cfg_path.exists():
@@ -198,18 +162,15 @@ class ModelRegistry:
                 ratios[m] = round(float(ratio), 4)
                 votes[m] = bool(ratio > 1.0)
             else:
-                # Calibration-phase scale normalization (GDN scale is ~10x larger than MSE models)
                 scale = 10.0 if m == "gdn" else 1.0
                 ratios[m] = round(float(out.score / scale), 4)
                 votes[m] = False
 
         sorted_ratios = sorted(ratios.values())
-        # Median of 3 ratios is > 1.0 if and only if at least 2 of 3 models exceed their threshold!
         consensus_score = float(sorted_ratios[1])
         vote_count = sum(1 for v in votes.values() if v)
         severe_override = has_all_thr and max(ratios.values()) >= 2.5
 
-        # Combine normalized per-feature attribution across all 3 members
         combined_err = np.zeros(self.n_channels, dtype=np.float64)
         for out in outputs.values():
             e = np.maximum(out.per_feature_error, 0.0)
@@ -217,13 +178,14 @@ class ModelRegistry:
             combined_err += e / denom
         combined_err /= len(outputs)
 
-        # Average expected normalized vector across members
-        expected_norm = np.mean([o.expected_norm for o in outputs.values()], axis=0).astype(np.float32)
+        expected_norm = np.mean([o.expected_norm for o in outputs.values()], axis=0).astype(
+            np.float32
+        )
         gdn_extra = outputs["gdn"].extra
 
         return InferenceOutput(
             model="ensemble",
-            score=_safe_float(consensus_score),
+            score=safe_float(consensus_score),
             per_feature_error=combined_err,
             expected_norm=expected_norm,
             observed_norm=outputs["lstmae"].observed_norm,
@@ -247,90 +209,16 @@ class ModelRegistry:
 
     @torch.no_grad()
     def score_and_explain(self, model_name: str, xn: np.ndarray) -> InferenceOutput | None:
-        """Run a SINGLE forward pass on normalized matrix ``xn`` [T, C] and return score + XAI data.
-
-        Returns ``None`` if ``len(xn)`` is smaller than the model's required window.
-        """
+        """Run a SINGLE forward pass on normalized matrix ``xn`` [T, C] and return score + XAI data."""
         entry = self.get(model_name)
         arr = np.asarray(xn, dtype=np.float32)
         if arr.ndim != 2 or arr.shape[1] != self.n_channels:
             raise ValueError(f"Expected [T, {self.n_channels}], got {arr.shape}")
 
-        win = entry.win
-        if len(arr) < win:
+        if len(arr) < entry.win:
             return None
 
-        extra: dict[str, Any] = {}
-        if entry.name == "gdn":
-            # GDN forecasts step t from [t-win, ..., t-1]
-            if len(arr) > win:
-                xw = arr[-win - 1 : -1][None, :, :]
-            else:
-                xw = arr[-win:][None, :, :]
-            pred = entry.model(torch.from_numpy(xw)).detach().cpu().numpy()[0]  # [C]
-            true = arr[-1]  # [C]
-            err = np.abs(pred - true)
-            if entry.gdn_med is not None and entry.gdn_iqr is not None:
-                norm = (err - entry.gdn_med) / entry.gdn_iqr
-            else:
-                norm = err
-            # FIX P0: keep 1D [C] attribution vector (never collapse with .mean(axis=0))
-            per_feat = np.maximum(norm, 0.0).astype(np.float64)
-            # Top-5 mean is resilient to a single routine sparse event while preserving sensitivity
-            score = _safe_float(float(topk_feature_mean(per_feat, k=5)))
-            top_node = int(np.argmax(per_feat))
-            assert isinstance(entry.model, GDN)
-            extra["gdn_top_node"] = top_node
-            extra["gdn_neighbors"] = entry.model.top_neighbors(top_node, k=5)
-            expected_norm = np.clip(pred, 0.0, 1.0)
-            observed_norm = true
+        return entry.strategy.score_window(entry.model, arr, entry.win, entry.extras)
 
-        elif entry.name == "tranad":
-            w_in = arr[-win:][None, :, :]
-            o1, o2 = entry.model(torch.from_numpy(w_in))
-            o_hat = (0.5 * (o1 + o2)).detach().cpu().numpy()[0, -1]  # [C]
-            true = arr[-1]
-            per_feat = ((o_hat - true) ** 2).astype(np.float64)
-            score = _safe_float(float(topk_feature_mean(per_feat, k=10)))
-            expected_norm = o_hat
-            observed_norm = true
 
-        elif entry.name == "lstmae":
-            w_in = arr[-win:][None, :, :]
-            out = entry.model(torch.from_numpy(w_in)).detach().cpu().numpy()[0, -1]  # [C]
-            true = arr[-1]
-            per_feat = ((out - true) ** 2).astype(np.float64)
-            score = _safe_float(float(topk_feature_mean(per_feat, k=10)))
-            expected_norm = out
-            observed_norm = true
-
-        elif entry.name == "anomtrans":
-            w_in = arr[-win:][None, :, :]
-            out_t, s_mat, p_mat = entry.model(torch.from_numpy(w_in))
-            # FIX P0: incorporate association discrepancy weights & score the last timestep
-            assdis = symmetric_kl(p_mat, s_mat)  # [1, win]
-            weights = torch.softmax(-assdis, dim=-1).detach().cpu().numpy()[0]  # [win]
-            out_np = out_t.detach().cpu().numpy()[0]  # [win, C]
-            rec_all = (out_np - arr[-win:]) ** 2  # [win, C]
-            per_pos = topk_feature_mean(rec_all, k=10)  # [win]
-            # Scale by win so magnitude stays invariant to window length
-            weighted_last = float(weights[-1] * win * per_pos[-1])
-            score = _safe_float(weighted_last)
-            per_feat = rec_all[-1].astype(np.float64)
-            expected_norm = out_np[-1]
-            observed_norm = arr[-1]
-            extra["association_discrepancy"] = _safe_float(float(assdis[0, -1].item()))
-            extra["attention_weight_last"] = _safe_float(float(weights[-1]))
-
-        else:
-            raise ValueError(f"Unsupported model: {entry.name}")
-
-        per_feat = np.nan_to_num(per_feat, nan=0.0, posinf=0.0, neginf=0.0)
-        return InferenceOutput(
-            model=entry.name,
-            score=score,
-            per_feature_error=per_feat,
-            expected_norm=expected_norm.astype(np.float32),
-            observed_norm=observed_norm.astype(np.float32),
-            extra=extra,
-        )
+__all__ = ["InferenceOutput", "LoadedModel", "ModelRegistry"]

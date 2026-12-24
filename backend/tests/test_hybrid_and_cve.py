@@ -12,7 +12,11 @@ from app.domain.vulnerabilities import match_device_advisories
 from app.main import create_app
 from app.ml.constants import DEFAULT_DEVICE_IDS, build_channel_names
 from app.repositories.models import Device
-from app.services.rule_engine import evaluate_hybrid_rules
+from app.services.rule_engine import (
+    DeclarativeSignatureRule,
+    RuleEngine,
+    evaluate_hybrid_rules,
+)
 
 ADMIN_HEADERS = {"X-API-Key": settings.admin_api_key}
 ANALYST_HEADERS = {"X-API-Key": settings.analyst_api_key}
@@ -76,6 +80,39 @@ def test_multiple_signatures_on_single_device_are_not_shadowed() -> None:
     assert rule_ids == {"OT-SIG-001", "OT-SIG-002", "OT-SIG-003", "OT-SIG-004"}
     # Highest severity (CRITICAL) sorted first
     assert matches[0].rule_id == "OT-SIG-002"
+
+
+def test_rule_engine_supports_runtime_custom_rule_registration() -> None:
+    """OCP verification: custom OT signature rules register cleanly without modifying engine code."""
+    engine = RuleEngine()
+    engine.register_rule(
+        DeclarativeSignatureRule(
+            rule_id="OT-SIG-999",
+            title="Excessive SNMP Polling Flood",
+            protocol="SNMP",
+            severity="HIGH",
+            predicate=lambda ctx: ctx.features.get("snmp_inpkts", 0.0) >= 1500.0,
+            attack_type_fn=lambda _ctx: "SNMP Traffic Spike",
+            evidence_fn=lambda ctx: f"snmp_inpkts={ctx.features['snmp_inpkts']:.0f}/min on {ctx.device_name}",
+        )
+    )
+    assert "OT-SIG-999" in engine.registered_rule_ids()
+
+    channels = build_channel_names(DEFAULT_DEVICE_IDS)
+    raw = np.zeros(len(channels), dtype=np.float32)
+    raw[channels.index("d1_snmp_inpkts")] = 2200.0
+    devs = {
+        1: Device(
+            id=1,
+            name="AS-Terfi 1 SIMATIC S7-1200",
+            ip_address="192.168.41.10",
+            device_type="plc",
+            zone="Zone-L1-Wastewater-Pump1",
+        ),
+    }
+
+    matches = engine.evaluate(raw, channels, devs)
+    assert any(m.rule_id == "OT-SIG-999" and "2200" in m.evidence for m in matches)
 
 
 def test_devices_cve_enrichment_conduit_policy_api_and_hybrid_incident(tmp_path: Path) -> None:

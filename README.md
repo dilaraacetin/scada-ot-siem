@@ -101,7 +101,7 @@ npm run dev
 
 ### Tests, Retraining & Reproducible Benchmarks
 ```bash
-# Backend lint + 34 tests (API, RBAC, SSRF, Rate Limiting, ML, Calibration, Evaluation, FP Controls, Hybrid Rules & CVE)
+# Backend lint + 36 tests (API, RBAC, SSRF, Rate Limiting, ML Strategy OCP, Calibration, Evaluation, FP Controls, Hybrid Rules & CVE)
 cd backend
 ruff check app tests
 pytest -v
