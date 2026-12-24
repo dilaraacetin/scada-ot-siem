@@ -57,7 +57,7 @@ def init_db(target_engine: Engine | None = None) -> None:
         cols = {c["name"] for c in inspector.get_columns("incidents")}
         with eng.begin() as conn:
             if "is_simulated" not in cols:
-                conn.execute(text("ALTER TABLE incidents ADD COLUMN is_simulated BOOLEAN NOT NULL DEFAULT 0"))
+                conn.execute(text("ALTER TABLE incidents ADD COLUMN is_simulated BOOLEAN NOT NULL DEFAULT FALSE"))
             if "detection_source" not in cols:
                 conn.execute(text("ALTER TABLE incidents ADD COLUMN detection_source VARCHAR(16) NOT NULL DEFAULT 'ML'"))
     if "devices" in tables:

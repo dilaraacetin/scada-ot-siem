@@ -53,6 +53,31 @@ def test_hybrid_signature_and_cross_segment_conduit_policy() -> None:
     assert matches[0].category == "conduit"
 
 
+def test_multiple_signatures_on_single_device_are_not_shadowed() -> None:
+    channels = build_channel_names(DEFAULT_DEVICE_IDS)
+    raw = np.zeros(len(channels), dtype=np.float32)
+    devs = {
+        1: Device(
+            id=1,
+            name="AS-Terfi 1 SIMATIC S7-1200",
+            ip_address="192.168.41.10",
+            device_type="plc",
+            zone="Zone-L1-Wastewater-Pump1",
+        ),
+    }
+    raw[channels.index("d1_snmp_setreq")] = 15.0
+    raw[channels.index("d1_syslog_warn")] = 4.0
+    raw[channels.index("d1_snmp_badcomm")] = 25.0
+    raw[channels.index("d1_ping_ports")] = 5.0
+    raw[channels.index("d1_ping_loss")] = 75.0
+
+    matches = evaluate_hybrid_rules(raw, channels, devs)
+    rule_ids = {m.rule_id for m in matches}
+    assert rule_ids == {"OT-SIG-001", "OT-SIG-002", "OT-SIG-003", "OT-SIG-004"}
+    # Highest severity (CRITICAL) sorted first
+    assert matches[0].rule_id == "OT-SIG-002"
+
+
 def test_devices_cve_enrichment_conduit_policy_api_and_hybrid_incident(tmp_path: Path) -> None:
     app = create_app(
         database_url=f"sqlite:///{tmp_path / 'hybrid_test.db'}",
@@ -86,4 +111,4 @@ def test_devices_cve_enrichment_conduit_policy_api_and_hybrid_incident(tmp_path:
         assert sim.status_code == 200
         incs = client.get("/api/v1/incidents", headers=ANALYST_HEADERS).json()["items"]
         assert len(incs) >= 1
-        assert incs[0]["detection_source"] in {"HYBRID", "RULE", "CONDUIT", "ML"}
+        assert incs[0]["detection_source"] == "HYBRID"

@@ -16,7 +16,7 @@ from app.ml.registry import ModelRegistry
 from app.ml.xai import build_xai_explanation
 from app.repositories.models import AuditLog, Device, Incident
 from app.repositories.store import seed_default_devices
-from app.services.cef_exporter import format_incident_cef
+from app.services.cef_exporter import format_incident_cef, validate_webhook_url
 from app.services.incident_service import correlate_or_create_incident, transition_incident
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
@@ -130,3 +130,66 @@ def test_cef_formatter_escapes_special_characters(tmp_path: Path) -> None:
     assert "dst=192.168.41.10" in cef
     assert "cnt=3" in cef
     db.close()
+
+
+def test_incident_correlation_isolates_distinct_devices_and_zones(tmp_path: Path) -> None:
+    db = _make_db(tmp_path)
+    t0 = datetime(2026, 6, 15, 11, 0, 0)
+    xai_ww = {
+        "primary_device_id": 1,
+        "primary_device_name": "AS-Terfi 1 SIMATIC S7-1200",
+        "primary_zone": "Zone-L1-Wastewater-Pump1",
+    }
+    xai_dw = {
+        "primary_device_id": 13,
+        "primary_device_name": "IS-Aritma SIMATIC S7-1200",
+        "primary_zone": "Zone-L2-Potable-Plant",
+    }
+
+    inc1, created1 = correlate_or_create_incident(
+        db,
+        model="ensemble",
+        timestamp=t0,
+        score=2.2,
+        threshold=1.0,
+        severity="HIGH",
+        attack_type="SNMP Traffic Spike",
+        protocol="SNMP",
+        xai_payload=xai_ww,
+    )
+    inc2, created2 = correlate_or_create_incident(
+        db,
+        model="ensemble",
+        timestamp=t0 + timedelta(minutes=1),
+        score=3.1,
+        threshold=1.0,
+        severity="CRITICAL",
+        attack_type="Modbus Write Command Anomaly",
+        protocol="MODBUS",
+        xai_payload=xai_dw,
+    )
+    assert created1 is True and created2 is True
+    assert inc1.id != inc2.id
+    assert inc1.affected_zone == "Zone-L1-Wastewater-Pump1"
+    assert inc2.affected_zone == "Zone-L2-Potable-Plant"
+    db.close()
+
+
+def test_webhook_ssrf_validation() -> None:
+    for bad in (
+        "file:///etc/passwd",
+        "http://127.0.0.1:8000/hook",
+        "http://localhost:9000/hook",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/internal",
+        "ftp://example.com/hook",
+    ):
+        ok, _ = validate_webhook_url(bad, allow_private=False)
+        assert ok is False, f"Expected {bad} to be blocked"
+
+    ok_pub, _ = validate_webhook_url("https://hooks.example.com/siem", allow_private=False)
+    assert ok_pub is True
+
+    # Air-gapped on-prem SIEM deployment opt-in
+    ok_priv, _ = validate_webhook_url("http://10.0.0.5:8088/services/collector", allow_private=True)
+    assert ok_priv is True

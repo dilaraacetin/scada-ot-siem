@@ -23,6 +23,7 @@ from app.collectors.ping_monitor import ping_device, scan_ports
 from app.collectors.realistic_feeder import RealisticTelemetryGenerator
 from app.collectors.snmp_collector import get_snmp_counters
 from app.core.config import settings
+from app.core.time import utc_now
 from app.repositories.models import Device, SnmpTelemetry
 from app.repositories.store import (
     get_config,
@@ -60,6 +61,7 @@ class CollectorRunner:
         self._next_attack_at = 210
         self._attack_remaining = 0
         self._active_scenario: AttackScenario | None = None
+        self._active_targets: set[int] = set(self._gen.device_ids[:5])
         self._attack_severity = 1.0
 
     def start(self) -> None:
@@ -88,7 +90,7 @@ class CollectorRunner:
             self._detection.reset_filters()
 
     def _next_sim_timestamp(self, db: Session) -> datetime:
-        now = datetime.utcnow()
+        now = utc_now()
         if self._sim_clock is None:
             last_ts = db.scalar(select(func.max(SnmpTelemetry.timestamp)))
             if last_ts is None or last_ts > now:
@@ -152,7 +154,6 @@ class CollectorRunner:
 
     def _run_remote_tick(self, db: Session) -> None:
         cal_mode = get_config(db, "calibration_mode", "1") == "1"
-        targets = set(self._gen.device_ids[:5])
 
         for _ in range(settings.synthetic_steps_per_tick):
             with self._lock:
@@ -170,6 +171,10 @@ class CollectorRunner:
                     elif self._step_counter >= self._next_attack_at and random.random() < 0.04:
                         self._active_scenario = random.choice(ATTACK_SCENARIOS)
                         self._attack_severity = random.choice((0.35, 0.65, 1.0))
+                        # Pick a random station (4 devices + 1 peer) across all 7 IEC 62443 zones
+                        n_devs = len(self._gen.device_ids)
+                        start_off = random.randint(0, max(0, n_devs - 5))
+                        self._active_targets = set(self._gen.device_ids[start_off : start_off + 5])
                         dur = random.randint(2, 3)
                         self._attack_remaining = dur - 1
                         self._next_attack_at = self._step_counter + dur + random.randint(45, 95)
@@ -178,7 +183,7 @@ class CollectorRunner:
                 if scenario_now is not None:
                     samples = [
                         apply_attack_to_sample(s, scenario_now, severity=self._attack_severity)
-                        if s.device_id in targets
+                        if s.device_id in self._active_targets
                         else s
                         for s in samples
                     ]
@@ -197,7 +202,7 @@ class CollectorRunner:
 
     def _run_lab_tick(self, db: Session) -> None:
         devices = db.scalars(select(Device).where(Device.is_active.is_(True))).all()
-        now = datetime.utcnow()
+        now = utc_now()
         for dev in devices:
             if not self._running:
                 return

@@ -18,6 +18,7 @@ from app.collectors.attack_scenarios import (
     inject_attacks_on_matrix,
 )
 from app.collectors.realistic_feeder import RealisticTelemetryGenerator
+from app.core.time import utc_now
 from app.ml.baselines import all_baselines
 from app.ml.calibration import calculate_threshold
 from app.ml.constants import ALLOWED_MODELS, DEFAULT_DEVICE_IDS, ENSEMBLE_MEMBERS
@@ -218,8 +219,9 @@ def run_benchmark_sweep(
         # 1) Severity sweep
         for sev in sevs:
             sev_key = f"{sev:.2f}"
+            atk_rng = np.random.default_rng(cur_seed * 31 + int(sev * 100))
             x_raw, y_full = inject_attacks_on_matrix(
-                x_base, grid, list(DEFAULT_DEVICE_IDS), schedule, severity=sev
+                x_base, grid, list(DEFAULT_DEVICE_IDS), schedule, severity=sev, rng=atk_rng
             )
             xn = reg.preprocessor.transform_matrix(x_raw)
             y_test = y_full[cal_minutes:]
@@ -343,7 +345,7 @@ def run_benchmark_sweep(
             }
 
     summary: dict[str, Any] = {
-        "generated_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "generated_at": utc_now().isoformat(timespec="seconds") + "Z",
         "seed": seed,
         "seeds": seeds,
         "n_seeds": len(seeds),

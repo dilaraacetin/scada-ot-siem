@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # Collector & Telemetry
     project_mode: str = "remote"  # 'remote' (RealisticGenerator) | 'lab' (real SNMP/Ping/Syslog)
-    active_model: str = "gdn"
+    active_model: str = "ensemble"
     collection_interval_sec: float = 15.0
     synthetic_interval_sec: float = 1.0
     synthetic_steps_per_tick: int = 2
@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     hysteresis_window: int = 3
     hysteresis_min_hits: int = 2
     webhook_url: str = ""
+    allow_private_webhooks: bool = False
 
 
 settings = Settings()

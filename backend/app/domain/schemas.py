@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ModelName = Literal["gdn", "tranad", "lstmae", "anomtrans", "ensemble"]
 ProjectMode = Literal["remote", "lab"]
@@ -69,3 +70,13 @@ class DeviceCreateRequest(BaseModel):
     criticality: Literal["low", "medium", "high", "critical"] = "high"
     snmp_version: Literal["1", "2c"] = "2c"
     community: str = Field(default="public", max_length=64)
+
+    @field_validator("ip_address")
+    @classmethod
+    def _validate_ipv4(cls, value: str) -> str:
+        cleaned = value.strip()
+        try:
+            ipaddress.IPv4Address(cleaned)
+        except ValueError as exc:
+            raise ValueError("ip_address must be a valid IPv4 address") from exc
+        return cleaned

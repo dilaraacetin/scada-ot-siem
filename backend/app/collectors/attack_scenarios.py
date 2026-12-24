@@ -277,14 +277,28 @@ def inject_attacks_on_matrix(
     schedule: list[tuple[int, int, AttackScenario]],
     severity: float = 1.0,
     target_count: int = 5,
+    rng: np.random.Generator | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(x_attacked, ground_truth)`` by applying scheduled attacks to ``x_raw``."""
+    """Return ``(x_attacked, ground_truth)`` by applying scheduled attacks to ``x_raw``.
+
+    When ``rng`` is provided, each attack selects a seeded random contiguous station slice
+    so evaluation spans all 7 IEC 62443 zones rather than always targeting ``device_ids[:5]``.
+    """
     x_out = np.array(x_raw, dtype=np.float32, copy=True)
     y_true = np.zeros(len(grid), dtype=bool)
-    targets = set(device_ids[:target_count])
     id_to_slot = {did: idx for idx, did in enumerate(device_ids)}
+    n_devs = len(device_ids)
+    eff_count = max(1, min(int(target_count), n_devs))
 
     for start_idx, duration, scenario in schedule:
+        if rng is not None and n_devs > eff_count:
+            # Pick a random starting station offset (4 devices/station) so every zone gets evaluated
+            max_offset = n_devs - eff_count
+            offset_idx = int(rng.integers(0, max_offset + 1))
+            targets = set(device_ids[offset_idx : offset_idx + eff_count])
+        else:
+            targets = set(device_ids[:eff_count])
+
         for offset in range(duration):
             t = start_idx + offset
             if not (0 <= t < len(grid)):

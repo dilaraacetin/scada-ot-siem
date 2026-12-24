@@ -5,12 +5,21 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import numpy as np
 from sqlalchemy.orm import sessionmaker
 
+from app.collectors.attack_scenarios import ATTACK_SCENARIOS, inject_attacks_on_matrix
 from app.collectors.ping_monitor import build_ping_command, parse_ping_output
 from app.collectors.realistic_feeder import RealisticTelemetryGenerator
+from app.collectors.snmp_client import (
+    _build_get_request,
+    _build_getnext_request,
+    _encode_integer,
+    _encode_oid,
+)
 from app.collectors.syslog_listener import parse_syslog_packet
 from app.core.database import build_engine, init_db
+from app.ml.constants import DEFAULT_DEVICE_IDS
 from app.repositories.store import (
     build_recent_raw_matrix,
     cleanup_retention,
@@ -108,3 +117,38 @@ def test_retention_cleanup_deletes_old_rows_and_preserves_recent(tmp_path: Path)
     deleted = cleanup_retention(db, retention_days=7, reference_time=now)
     assert deleted["ping_telemetry"] == 1
     db.close()
+
+
+def test_snmp_client_ber_encoding_and_request_builder() -> None:
+    assert _encode_integer(0) == b"\x02\x01\x00"
+    assert _encode_integer(127) == b"\x02\x01\x7f"
+    oid_bytes = _encode_oid("1.3.6.1.2.1.11.1.0")
+    assert oid_bytes.startswith(b"\x06")
+    assert oid_bytes[2] == 43  # 40*1 + 3
+
+    pkt, req_id = _build_get_request("public", ["1.3.6.1.2.1.11.1.0"], request_id=42, version=1)
+    assert req_id == 42
+    assert pkt[0] == 0x30  # ASN.1 SEQUENCE
+    assert b"public" in pkt
+
+    nxt_pkt, nxt_id = _build_getnext_request("public", "1.3.6.1.2.1.11", request_id=99, version=1)
+    assert nxt_id == 99
+    assert b"\xa1" in nxt_pkt  # GetNextRequest PDU tag
+
+
+def test_randomized_attack_targets_span_beyond_first_station() -> None:
+    gen = RealisticTelemetryGenerator(device_ids=DEFAULT_DEVICE_IDS, seed=42)
+    grid, x_base = gen.generate_matrix(minutes=60)
+    schedule = [
+        (10, 2, ATTACK_SCENARIOS[0]),
+        (25, 2, ATTACK_SCENARIOS[3]),
+        (40, 2, ATTACK_SCENARIOS[5]),
+    ]
+    x_atk, y_true = inject_attacks_on_matrix(
+        x_base, grid, list(DEFAULT_DEVICE_IDS), schedule, severity=1.0, rng=np.random.default_rng(7)
+    )
+    assert int(y_true.sum()) == 6
+    diff = np.abs(x_atk - x_base).sum(axis=0)
+    modified_devices = {idx // 8 + 1 for idx in np.nonzero(diff > 1e-3)[0]}
+    # Seeded random selection must hit devices outside the first 5
+    assert any(d > 5 for d in modified_devices)

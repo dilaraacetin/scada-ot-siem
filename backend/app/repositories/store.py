@@ -12,6 +12,7 @@ from sqlalchemy import delete, desc, func, select
 from sqlalchemy.orm import Session
 
 from app.collectors.realistic_feeder import DeviceTickSample
+from app.core.time import utc_now
 from app.domain.vulnerabilities import default_vendor_and_firmware
 from app.domain.zones import build_default_devices
 from app.ml.constants import (
@@ -385,7 +386,7 @@ def build_recent_raw_matrix(
 
 def cleanup_retention(db: Session, retention_days: int, reference_time: datetime | None = None) -> dict[str, int]:
     """Delete telemetry and score records older than ``retention_days``."""
-    now = reference_time or datetime.utcnow()
+    now = reference_time or utc_now()
     cutoff = now - timedelta(days=max(1, int(retention_days)))
     counts: dict[str, int] = {}
     for name, model, col in (

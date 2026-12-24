@@ -7,7 +7,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 
-from fastapi import Depends, Header, HTTPException, Query, Request, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
@@ -32,9 +32,8 @@ def resolve_principal(api_key: str | None) -> Principal | None:
 
 def require_analyst(
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-    api_key: str | None = Query(default=None),
 ) -> Principal:
-    principal = resolve_principal(x_api_key or api_key)
+    principal = resolve_principal(x_api_key)
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -52,6 +51,18 @@ def require_admin(principal: Principal = Depends(require_analyst)) -> Principal:
     return principal
 
 
+def _extract_client_ip(request: Request) -> str:
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip:
+        return real_ip.strip()
+    fwd = request.headers.get("x-forwarded-for")
+    if fwd:
+        first = fwd.split(",", 1)[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
+
+
 class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
     """Attach baseline HTTP security headers and enforce per-IP sliding-window rate limits."""
 
@@ -60,9 +71,17 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
         self.limit = max(30, int(rate_limit_per_minute))
         self._hits: dict[str, deque[float]] = defaultdict(deque)
 
+    def _prune_stale_buckets(self, now: float) -> None:
+        if len(self._hits) <= 512:
+            return
+        stale = [ip for ip, b in self._hits.items() if not b or (now - b[-1]) > 60.0]
+        for ip in stale:
+            self._hits.pop(ip, None)
+
     async def dispatch(self, request: Request, call_next) -> Response:
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _extract_client_ip(request)
         now = time.monotonic()
+        self._prune_stale_buckets(now)
         bucket = self._hits[client_ip]
         while bucket and now - bucket[0] > 60.0:
             bucket.popleft()

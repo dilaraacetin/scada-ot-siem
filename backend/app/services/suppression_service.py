@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.repositories.models import SuppressionRule
 from app.repositories.store import record_audit
 
@@ -35,7 +36,7 @@ def create_suppression_rule(
     if rule_type == "maintenance_device" and device_id is None:
         raise ValueError("device_id is required for maintenance_device rule")
 
-    ts = now or datetime.utcnow()
+    ts = now or utc_now()
     rule = SuppressionRule(
         rule_type=rule_type,
         device_id=device_id,
@@ -62,7 +63,7 @@ def create_suppression_rule(
 
 
 def list_active_rules(db: Session, now: datetime | None = None) -> list[SuppressionRule]:
-    ts = now or datetime.utcnow()
+    ts = now or utc_now()
     return list(
         db.scalars(
             select(SuppressionRule)
@@ -114,7 +115,7 @@ def find_matching_suppression(
 
 
 def serialize_rule(r: SuppressionRule, now: datetime | None = None) -> dict[str, Any]:
-    ts = now or datetime.utcnow()
+    ts = now or utc_now()
     remaining_min = max(0, int((r.expires_at - ts).total_seconds() // 60))
     return {
         "id": r.id,

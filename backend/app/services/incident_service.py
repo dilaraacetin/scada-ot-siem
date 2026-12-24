@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.domain.mitre_ics import lookup_mitre
 from app.repositories.models import Device, Incident
 from app.repositories.store import record_audit
@@ -46,22 +47,24 @@ def correlate_or_create_incident(
     Returns ``(incident, created_new)``.
     """
     cutoff = timestamp - timedelta(minutes=correlation_window_minutes)
-    active = db.scalar(
-        select(Incident)
-        .where(
-            Incident.model == model,
-            Incident.status.in_(("OPEN", "INVESTIGATING")),
-            Incident.is_simulated.is_(is_simulated),
-            Incident.last_seen >= cutoff,
-        )
-        .order_by(desc(Incident.last_seen))
-        .limit(1)
-    )
-
     mitre = lookup_mitre(attack_type)
     dev_id = xai_payload.get("primary_device_id")
     dev_name = str(xai_payload.get("primary_device_name") or "")
     zone = str(xai_payload.get("primary_zone") or "")
+
+    stmt = select(Incident).where(
+        Incident.model == model,
+        Incident.status.in_(("OPEN", "INVESTIGATING")),
+        Incident.is_simulated.is_(is_simulated),
+        Incident.last_seen >= cutoff,
+    )
+    if dev_id is not None:
+        stmt = stmt.where(Incident.affected_device_id == int(dev_id))
+    elif zone:
+        stmt = stmt.where(Incident.affected_zone == zone)
+
+    active = db.scalar(stmt.order_by(desc(Incident.last_seen)).limit(1))
+
     dev_ip = ""
     if dev_id is not None:
         dev = db.get(Device, int(dev_id))
@@ -71,7 +74,7 @@ def correlate_or_create_incident(
     if active is not None:
         active.hit_count += 1
         active.last_seen = max(active.last_seen, timestamp)
-        active.updated_at = datetime.utcnow()
+        active.updated_at = utc_now()
         if score > active.peak_score:
             active.peak_score = score
             active.xai_json = json.dumps(xai_payload, ensure_ascii=False)
@@ -118,7 +121,7 @@ def correlate_or_create_incident(
         hit_count=1,
         first_seen=timestamp,
         last_seen=timestamp,
-        updated_at=datetime.utcnow(),
+        updated_at=utc_now(),
         is_simulated=is_simulated,
         detection_source=detection_source,
         xai_json=json.dumps(xai_payload, ensure_ascii=False),
@@ -162,7 +165,7 @@ def transition_incident(
         inc.analyst_notes = analyst_notes.strip()
         changes.append("notes_updated")
 
-    inc.updated_at = datetime.utcnow()
+    inc.updated_at = utc_now()
     db.commit()
     db.refresh(inc)
 

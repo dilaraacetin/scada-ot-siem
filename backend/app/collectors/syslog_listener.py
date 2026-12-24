@@ -7,10 +7,10 @@ import re
 import socket
 import threading
 from collections.abc import Callable
-from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.repositories.store import save_syslog_event
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ class SyslogListener:
                 try:
                     save_syslog_event(
                         db,
-                        timestamp=datetime.utcnow(),
+                        timestamp=utc_now(),
                         source_ip=parsed["source_ip"],
                         facility=parsed["facility"],
                         severity=parsed["severity"],

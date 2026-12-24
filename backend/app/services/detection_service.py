@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import desc, select
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.collectors.attack_scenarios import AttackScenario
 from app.core.config import settings
+from app.core.time import utc_now
 from app.domain.mitre_ics import infer_attack_attribution, lookup_mitre
 from app.ml.calibration import HysteresisAlertFilter, calculate_threshold
 from app.ml.constants import ENSEMBLE_MEMBERS
@@ -24,7 +24,7 @@ from app.repositories.store import (
     get_threshold,
     set_config,
 )
-from app.services.cef_exporter import dispatch_webhook
+from app.services.cef_exporter import dispatch_webhook_async
 from app.services.incident_service import correlate_or_create_incident
 from app.services.rule_engine import evaluate_hybrid_rules, serialize_rule_matches
 from app.services.suppression_service import find_matching_suppression, serialize_rule
@@ -173,7 +173,7 @@ class DetectionService:
                 xai["suppressed_by_rule"] = serialize_rule(suppressed_rule)
                 xai["hysteresis_reason"] = f"suppressed:{suppressed_rule.rule_type}"
 
-        wall_now = datetime.utcnow()
+        wall_now = utc_now()
         if alert_triggered:
             inc, created = correlate_or_create_incident(
                 db,
@@ -206,7 +206,11 @@ class DetectionService:
             }
             webhook_url = get_config(db, "webhook_url", settings.webhook_url) or ""
             if created and webhook_url:
-                dispatch_webhook(webhook_url, incident_payload)
+                dispatch_webhook_async(
+                    webhook_url,
+                    incident_payload,
+                    allow_private=settings.allow_private_webhooks,
+                )
 
         rec = AnomalyScoreRecord(
             data_timestamp=data_ts,

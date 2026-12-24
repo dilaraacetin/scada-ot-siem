@@ -186,7 +186,7 @@ def evaluate_hybrid_rules(
                 )
             )
         # OT-SIG-001: SNMP community brute-force / invalid credential burst
-        elif badcomm >= 20.0:
+        if badcomm >= 20.0:
             triggered_this_dev = True
             matches.append(
                 RuleMatch(
@@ -203,7 +203,7 @@ def evaluate_hybrid_rules(
                 )
             )
         # OT-SIG-003: Multi-port OT reconnaissance scan
-        elif ports >= 4.0:
+        if ports >= 4.0:
             triggered_this_dev = True
             matches.append(
                 RuleMatch(
@@ -220,7 +220,7 @@ def evaluate_hybrid_rules(
                 )
             )
         # OT-SIG-004: Severe OT link loss / availability degradation
-        elif loss >= 60.0:
+        if loss >= 60.0:
             triggered_this_dev = True
             matches.append(
                 RuleMatch(

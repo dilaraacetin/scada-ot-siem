@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import settings
 from app.main import create_app
@@ -104,3 +106,77 @@ def test_websocket_auth_and_connection(tmp_path: Path) -> None:
         with client.websocket_connect(f"/ws/live?api_key={settings.analyst_api_key}") as ws:
             msg = ws.receive_json()
             assert msg["type"] == "connected"
+
+        # Invalid API key must be rejected with close code 1008
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect("/ws/live?api_key=wrong-key") as ws:
+                ws.receive_json()
+        assert exc_info.value.code == 1008
+
+
+def test_security_hardening_device_validation_ssrf_and_reset(tmp_path: Path) -> None:
+    with _make_client(tmp_path) as client:
+        # REST endpoints must reject query-string API key (header-only prevents log leakage)
+        assert client.get(f"/api/v1/devices?api_key={settings.analyst_api_key}").status_code == 401
+
+        # Default active_model is ensemble
+        health = client.get("/api/v1/health").json()
+        assert health["active_model"] == "ensemble"
+
+        # Malformed or flag-injection IPv4 address rejected (422)
+        bad_ip = client.post(
+            "/api/v1/devices",
+            json={"name": "Rogue", "ip_address": "-c 1 127.0.0.1"},
+            headers=ADMIN_HEADERS,
+        )
+        assert bad_ip.status_code == 422
+
+        # Valid device created (201), duplicate IP rejected (409)
+        ok_dev = client.post(
+            "/api/v1/devices",
+            json={"name": "Backup PLC", "ip_address": "192.168.99.10", "zone": "Zone-L1-Potable-Pump1"},
+            headers=ADMIN_HEADERS,
+        )
+        assert ok_dev.status_code == 201
+        dup_dev = client.post(
+            "/api/v1/devices",
+            json={"name": "Backup PLC 2", "ip_address": "192.168.99.10"},
+            headers=ADMIN_HEADERS,
+        )
+        assert dup_dev.status_code == 409
+
+        # SSRF webhook URL blocked with 400
+        ssrf = client.post(
+            "/api/v1/anomaly/config",
+            json={"webhook_url": "http://169.254.169.254/latest/meta-data/"},
+            headers=ADMIN_HEADERS,
+        )
+        assert ssrf.status_code == 400
+
+        # Calibrate with insufficient baseline scores returns 400
+        cal = client.post(
+            "/api/v1/anomaly/calibrate",
+            json={"model": "gdn", "pct": 99.5, "method": "robust_percentile", "apply": True},
+            headers=ADMIN_HEADERS,
+        )
+        assert cal.status_code == 400
+
+        # Reset returns recalibrating=True and resets calibration_mode
+        rst = client.post("/api/v1/anomaly/reset", headers=ADMIN_HEADERS)
+        assert rst.status_code == 200
+        assert rst.json()["recalibrating"] is True
+
+
+def test_rate_limiter_enforces_per_ip_limit(tmp_path: Path) -> None:
+    orig_limit = settings.rate_limit_per_minute
+    settings.rate_limit_per_minute = 30
+    try:
+        with _make_client(tmp_path) as client:
+            # 30 requests from IP A succeed, 31st gets 429
+            for _ in range(30):
+                assert client.get("/api/v1/health", headers={"X-Real-IP": "203.0.113.10"}).status_code == 200
+            assert client.get("/api/v1/health", headers={"X-Real-IP": "203.0.113.10"}).status_code == 429
+            # Distinct IP B behind reverse proxy still succeeds
+            assert client.get("/api/v1/health", headers={"X-Real-IP": "203.0.113.11"}).status_code == 200
+    finally:
+        settings.rate_limit_per_minute = orig_limit
