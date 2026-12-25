@@ -137,10 +137,15 @@ def match_device_advisories(device_name: str, firmware_version: str) -> list[dic
     ver = parse_semver(firmware_version)
     name_up = (device_name or "").upper()
     matched: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
     for adv in OT_ADVISORIES:
         if adv.product_match.upper() not in name_up:
             continue
+        key = (adv.cve_id, adv.advisory_id)
+        if key in seen_keys:
+            continue
         if ver < adv.affected_below:
+            seen_keys.add(key)
             matched.append(
                 {
                     "cve_id": adv.cve_id,

@@ -58,10 +58,10 @@ def correlate_or_create_incident(
         Incident.is_simulated.is_(is_simulated),
         Incident.last_seen >= cutoff,
     )
-    if dev_id is not None:
-        stmt = stmt.where(Incident.affected_device_id == int(dev_id))
-    elif zone:
+    if zone:
         stmt = stmt.where(Incident.affected_zone == zone)
+    elif dev_id is not None:
+        stmt = stmt.where(Incident.affected_device_id == int(dev_id))
 
     active = db.scalar(stmt.order_by(desc(Incident.last_seen)).limit(1))
 

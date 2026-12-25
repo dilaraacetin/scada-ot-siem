@@ -127,7 +127,8 @@ class CollectorRunner:
                 ts = self._next_sim_timestamp(db)
                 save_synthetic_samples(db, self._gen.step(ts, allow_missing=False))
 
-            targets = set(self._gen.device_ids[:5])
+            # Target one complete IEC 62443 station (4 devices: PLC, Switch, HMI, Firewall)
+            targets = set(self._gen.device_ids[:4])
             for _ in range(duration):
                 ts = self._next_sim_timestamp(db)
                 base_samples = self._gen.step(ts, allow_missing=False)
