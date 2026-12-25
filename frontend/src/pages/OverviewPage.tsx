@@ -1,12 +1,12 @@
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Pause, Play } from "lucide-react";
+import { ArrowUpRight, Pause, Play } from "lucide-react";
 import { useMemo } from "react";
 
 import type { AnomalyStatus, DeviceRecord, IncidentRecord, ScorePoint } from "../api/types";
 import { InfoTip } from "../components/InfoTip";
+import { KpiStrip, PageHeader } from "../components/layout/PageHeader";
 import { ScoreChart } from "../components/ScoreChart";
 import { ZoneTopologyMap } from "../components/ZoneTopologyMap";
 import {
-  formatDateTimeCompact,
   formatHits,
   formatRelativeTime,
   isFutureTimestamp,
@@ -58,12 +58,10 @@ export function OverviewPage({
     return map;
   }, [devices]);
 
-  // Aggregate open incidents by asset into Top 3 Priority Actions (Dragos Now / Next / Monitor model)
   const { topActions, priorityTotals, totalOpen } = useMemo(() => {
     const openOnly = incidents.filter((i) => i.status === "OPEN" || i.status === "INVESTIGATING");
     const counts: Record<ActionPriority, number> = { NOW: 0, NEXT: 0, MONITOR: 0 };
 
-    // Deduplicate by asset so one noisy PLC doesn't fill all 3 priority slots
     const byAsset = new Map<
       string,
       {
@@ -89,12 +87,7 @@ export function OverviewPage({
           : `name:${inc.affected_device_name || inc.id}`;
       const existing = byAsset.get(key);
       if (!existing) {
-        byAsset.set(key, {
-          lead: inc,
-          priority: prio,
-          assetAlerts: 1,
-          totalHits: inc.hit_count,
-        });
+        byAsset.set(key, { lead: inc, priority: prio, assetAlerts: 1, totalHits: inc.hit_count });
       } else {
         existing.assetAlerts += 1;
         existing.totalHits += inc.hit_count;
@@ -114,90 +107,94 @@ export function OverviewPage({
       if (pd !== 0) return pd;
       const sd = (SEV_RANK[b.lead.severity] ?? 0) - (SEV_RANK[a.lead.severity] ?? 0);
       if (sd !== 0) return sd;
-      const ta = parseUtcIso(a.lead.last_seen)?.getTime() ?? 0;
-      const tb = parseUtcIso(b.lead.last_seen)?.getTime() ?? 0;
-      return tb - ta;
+      return (parseUtcIso(b.lead.last_seen)?.getTime() ?? 0) - (parseUtcIso(a.lead.last_seen)?.getTime() ?? 0);
     });
 
     return {
-      topActions: sorted.slice(0, 3),
+      topActions: sorted.slice(0, 5),
       priorityTotals: counts,
       totalOpen: openOnly.length,
     };
   }, [incidents, deviceById]);
 
+  const onlineCount = useMemo(() => devices.filter((d) => d.is_reachable).length, [devices]);
+  const unpatchedCount = useMemo(
+    () => devices.filter((d) => (d.advisories?.length ?? 0) > 0).length,
+    [devices]
+  );
   const lastDataText = formatRelativeTime(status?.last_score_at ?? latest?.data_timestamp ?? null);
-  const activeModelUpper = (status?.active_model ?? "gdn").toUpperCase();
+  const activeModelUpper = (status?.active_model ?? "ensemble").toUpperCase();
   const calPct = Math.min(100, Math.round((totalScores / Math.max(calTarget, 1)) * 100));
 
   return (
-    <div className="space-y-4">
-      {/* Single Unified System Status Bar (eliminates calibration/posture repetition across the page) */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
-          totalScores === 0
-            ? "border-[#EAB308]/40 bg-[#EAB308]/10 text-[#FFEBB9]"
-            : isCalibrating
-              ? "border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[#E0F2FE]"
-              : "border-[#22C55E]/30 bg-[#22C55E]/8 text-[#D8F5E3]"
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          {totalScores === 0 ? (
-            <AlertTriangle className="h-4 w-4 shrink-0 text-[#EAB308]" />
-          ) : isCalibrating ? (
-            <Clock className="h-4 w-4 shrink-0 text-[#38BDF8]" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#22C55E]" />
-          )}
-          <span className="font-semibold">
-            {totalScores === 0
-              ? wsConnected
-                ? `Connected, waiting for telemetry (${activeModelUpper} · 0/${calTarget})`
-                : `Waiting for telemetry (${activeModelUpper} · 0/${calTarget})`
-              : isCalibrating
-                ? `Calibrating ${activeModelUpper} (${totalScores}/${calTarget} windows · ${calPct}%)`
-                : `Monitoring Active · ${activeModelUpper}`}
+    <div className="space-y-5">
+      <PageHeader
+        title="Security Overview"
+        subtitle="Real-time hybrid OT/ICS anomaly detection across 7 IEC 62443 water infrastructure zones"
+        rightSlot={
+          <span className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111114] px-3 py-1.5 font-mono text-[11px] text-[#A1A1AA]">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                streamPaused ? "bg-[#EAB308]" : wsConnected ? "bg-[#22C55E]" : "bg-[#A1A1AA]"
+              }`}
+            />
+            Last telemetry: <span className="text-[#FAFAFA]">{lastDataText}</span>
           </span>
-          <span className="text-[#C5CBD8]">
-            {totalScores === 0
-              ? "· Stream connected; live alerting starts after baseline calibration."
-              : isCalibrating
-                ? "· Live alerting paused during baseline learning."
-                : status?.threshold
-                  ? `· Threshold ${status.threshold.toFixed(4)} · ${devices.length} assets monitored`
-                  : `· ${devices.length} assets monitored`}
-          </span>
-        </div>
-        <span className="font-mono text-[11px] text-[#C5CBD8]">
-          {streamPaused ? "Stream paused" : wsConnected ? "Live" : "Polling"} · Last telemetry:{" "}
-          <span className="text-[#F4F6FA]">{lastDataText}</span>
-        </span>
-      </div>
-
-      {/* Interactive IEC 62443 Zone Topology */}
-      <ZoneTopologyMap
-        devices={devices}
-        incidents={incidents}
-        calibrationMode={isCalibrating}
-        onOpenZoneAssets={onOpenZoneAssets}
-        onInspectIncident={onInspectIncident}
+        }
       />
 
-      {/* Row 2: Live Anomaly Score Stream + Decision-First Priority Triage (Top 3) */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      {/* Unified 4-Metric Hairline KPI Strip */}
+      <KpiStrip
+        items={[
+          {
+            label: "Open & Investigating",
+            value: totalOpen,
+            accent: totalOpen > 0 ? "coral" : "default",
+            caption: `${priorityTotals.NOW} NOW · ${priorityTotals.NEXT} NEXT · ${priorityTotals.MONITOR} MONITOR`,
+          },
+          {
+            label: "NOW Priority Alerts",
+            value: priorityTotals.NOW,
+            accent: priorityTotals.NOW > 0 ? "crimson" : "default",
+            caption:
+              priorityTotals.NOW > 0
+                ? "Immediate OT operator triage required"
+                : "No critical escalations active",
+          },
+          {
+            label: "OT Assets Online",
+            value: `${onlineCount}/${devices.length}`,
+            accent: onlineCount < devices.length ? "crimson" : "default",
+            caption: `${unpatchedCount} assets with unpatched firmware CVEs`,
+          },
+          {
+            label: "Detection Engine",
+            value: activeModelUpper,
+            accent: "default",
+            badge: isCalibrating ? `${calPct}%` : "2-of-3",
+            caption: isCalibrating
+              ? `Baseline learning (${totalScores}/${calTarget} windows)`
+              : status?.threshold
+                ? `Calibrated threshold ${status.threshold.toFixed(4)}`
+                : "Hybrid Rule + ML active",
+          },
+        ]}
+      />
+
+      {/* Row 2: Live Anomaly Score Stream (Left 7) + Priority Triage Feed (Right 5) */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="siem-card flex flex-col justify-between p-5 xl:col-span-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="inline-flex items-center gap-1.5 text-[15px] font-medium text-[#F4F6FA]">
+              <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#FAFAFA]">
                 Anomaly Score Stream
                 <InfoTip text="Real-time model deviation score per 1-minute window. Click any red alert dot to inspect its correlated Incident." />
-              </h3>
-              <p className="mt-0.5 text-xs text-[#A3ABBD]">
-                Latest:{" "}
-                <span className="font-mono text-[#F4F6FA]">{latest ? latest.score.toFixed(4) : "—"}</span>
-                {" · "}Threshold:{" "}
-                <span className="font-mono text-[#FFEBB9]">
+              </h2>
+              <p className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+                Latest{" "}
+                <span className="text-[#FAFAFA]">{latest ? latest.score.toFixed(4) : "—"}</span>
+                {" · "}Threshold{" "}
+                <span className="text-[#D4D4D8]">
                   {status?.threshold ? status.threshold.toFixed(4) : "Pending calibration"}
                 </span>
               </p>
@@ -206,99 +203,103 @@ export function OverviewPage({
               onClick={onTogglePause}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                 streamPaused
-                  ? "border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#E0F2FE]"
-                  : "border-white/10 bg-[#0D1017] text-[#D6DBE6] hover:border-[#38BDF8]/50"
+                  ? "border-white/30 bg-white/10 text-[#FAFAFA]"
+                  : "border-white/[0.09] bg-[#09090B] text-[#A1A1AA] hover:border-white/20 hover:text-[#FAFAFA]"
               }`}
-              title={streamPaused ? "Resume live chart updates" : "Pause chart to inspect spikes"}
             >
               {streamPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
               {streamPaused ? "Resume" : "Pause"}
             </button>
           </div>
-          <ScoreChart scores={scores} threshold={status?.threshold ?? null} onAlertClick={onInspectIncident} />
+          <ScoreChart
+            scores={scores}
+            threshold={status?.threshold ?? null}
+            onAlertClick={onInspectIncident}
+          />
         </div>
 
-        {/* Priority Triage: Top 3 Actions (Start Here) */}
+        {/* Clean Hairline Priority Feed (inspired by quiet row rhythm) */}
         <div className="siem-card flex flex-col justify-between p-5 xl:col-span-5">
           <div>
-            <div className="mb-3 flex items-start justify-between gap-2">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <div>
-                <h3 className="inline-flex items-center gap-1.5 text-[15px] font-medium text-[#F4F6FA]">
+                <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#FAFAFA]">
                   Priority Triage — Start Here
-                  <InfoTip text="Top 3 OT assets requiring analyst attention, prioritized using Severity + Asset Criticality (NOW = immediate action, NEXT = shift triage, MONITOR = observe)." />
-                </h3>
-                <p className="mt-0.5 text-xs text-[#A3ABBD]">
-                  <span className="font-mono text-[#FFD6DE]">{priorityTotals.NOW} NOW</span>
-                  {" · "}
-                  <span className="font-mono text-[#FEF08A]">{priorityTotals.NEXT} NEXT</span>
-                  {" · "}
-                  <span className="font-mono text-[#C5CBD8]">{priorityTotals.MONITOR} MONITOR</span>
+                  <InfoTip text="Top OT assets prioritized by Severity, Controller Criticality, and unpatched Critical CVEs." />
+                </h2>
+                <p className="mt-0.5 text-[11px] text-[#7D869B]">
+                  Deduplicated by OT asset · highest urgency first
                 </p>
               </div>
               <button
                 onClick={onOpenIncidents}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-xs text-[#D6DBE6] transition hover:border-[#38BDF8]/50 hover:text-[#F4F6FA]"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#D4D4D8] transition hover:text-[#FAFAFA]"
               >
-                Queue ({totalOpen})
+                View all ({totalOpen})
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </button>
             </div>
 
             {topActions.length === 0 ? (
-              <div className="flex h-44 items-center justify-center rounded-xl border border-white/6 bg-[#0B0D14] text-xs text-[#A3ABBD]">
+              <div className="flex h-52 items-center justify-center rounded-lg border border-white/[0.05] bg-[#09090B] text-xs text-[#71717A]">
                 No open incidents requiring triage.
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                 {topActions.map(({ lead, priority, assetAlerts, totalHits }) => (
                   <button
                     key={lead.id}
                     onClick={() => onInspectIncident(lead.id)}
-                    className="w-full rounded-xl border border-white/8 bg-[#0C0E15] p-3.5 text-left transition hover:border-[#38BDF8]/55 hover:bg-[#11141E]"
+                    className="group flex w-full items-center justify-between gap-3 rounded-md px-1.5 py-3 text-left transition hover:bg-white/[0.03]"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${actionPriorityBadgeClass(priority)}`}
+                          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide ${actionPriorityBadgeClass(priority)}`}
                         >
                           {priority}
                         </span>
-                        <span className="text-xs font-medium text-[#F4F6FA]">
+                        <span className="truncate text-[13px] font-medium text-[#FAFAFA] group-hover:underline">
                           {lead.affected_device_name || "Unknown Asset"}
                         </span>
                       </div>
-                      <span
-                        className={`font-mono text-[10px] ${
-                          isFutureTimestamp(lead.last_seen) ? "text-[#EAB308]" : "text-[#9AA2B5]"
-                        }`}
+                      <div className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-[#71717A]">
+                        <span className="truncate text-[#D4D4D8]">{lead.attack_type}</span>
+                        <span>·</span>
+                        <span className="shrink-0">{formatZoneShort(lead.affected_zone)}</span>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right font-mono text-[11px]">
+                      <div
+                        className={
+                          isFutureTimestamp(lead.last_seen) ? "text-[#EAB308]" : "text-[#939CB0]"
+                        }
                       >
                         {isFutureTimestamp(lead.last_seen)
-                          ? "Clock error"
-                          : formatDateTimeCompact(lead.last_seen)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                      <span className="truncate text-xs text-[#D6DBE6]">{lead.attack_type}</span>
-                      <span className="shrink-0 font-mono text-[10px] text-[#A3ABBD]">
-                        {formatZoneShort(lead.affected_zone)} · {assetAlerts} alert{assetAlerts === 1 ? "" : "s"} ·{" "}
-                        {formatHits(totalHits)}
-                      </span>
+                          ? "Clock err"
+                          : formatRelativeTime(lead.last_seen)}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#667085]">
+                        {assetAlerts} alert{assetAlerts === 1 ? "" : "s"} · {formatHits(totalHits)}
+                      </div>
                     </div>
                   </button>
                 ))}
               </div>
             )}
           </div>
-
-          <button
-            onClick={onOpenIncidents}
-            className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-[#F4F6FA] transition hover:border-[#38BDF8]/55 hover:bg-white/10"
-          >
-            Open Full Triage Queue
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
         </div>
       </div>
+
+      {/* Row 3: Full-Width Interactive IEC 62443 Zone Topology */}
+      <ZoneTopologyMap
+        devices={devices}
+        incidents={incidents}
+        calibrationMode={isCalibrating}
+        onOpenZoneAssets={onOpenZoneAssets}
+        onInspectIncident={onInspectIncident}
+      />
     </div>
   );
 }

@@ -2,11 +2,18 @@ import { CheckCheck, GitBranch, List, RotateCcw, Search, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { SiemApiClient } from "../api/client";
-import type { DeviceRecord, IncidentRecord, IncidentStatus, ModelName } from "../api/types";
+import type {
+  DeviceRecord,
+  IncidentRecord,
+  IncidentStatus,
+  ModelName,
+  SuppressionRule,
+} from "../api/types";
 import { AttackChainList } from "../components/incidents/AttackChainList";
 import { BulkTriageModal } from "../components/incidents/BulkTriageModal";
 import { IncidentDetailPanel } from "../components/incidents/IncidentDetailPanel";
 import { IndividualIncidentList } from "../components/incidents/IndividualIncidentList";
+import { SuppressionsPanel } from "../components/incidents/SuppressionsPanel";
 import {
   SEVERITY_FILTERS,
   STATUS_FILTERS,
@@ -14,6 +21,7 @@ import {
   filterAndSortIncidents,
   groupAssetChains,
 } from "../components/incidents/incidentUtils";
+import { KpiStrip, PageHeader } from "../components/layout/PageHeader";
 import { formatStatusLabel, parseUtcIso } from "../utils/format";
 
 interface Props {
@@ -21,9 +29,12 @@ interface Props {
   incidents: IncidentRecord[];
   incidentTotal: number;
   statusCounts: Record<string, number>;
+  suppressions: SuppressionRule[];
   activeModel: ModelName;
   devices: DeviceRecord[];
   selectedId: number | null;
+  activeSubTab: string;
+  onSubTabChange: (sub: string) => void;
   onSelect: (id: number | null) => void;
   onRefresh: () => Promise<void>;
 }
@@ -33,12 +44,17 @@ export function IncidentsPage({
   incidents,
   incidentTotal,
   statusCounts,
+  suppressions,
   activeModel,
   devices,
   selectedId,
+  activeSubTab,
+  onSubTabChange,
   onSelect,
   onRefresh,
 }: Props) {
+  const subTab = activeSubTab === "suppressions" ? "suppressions" : "queue";
+
   const [filter, setFilter] = useState<string>("OPEN");
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [sortMode, setSortMode] = useState<"risk" | "newest">("risk");
@@ -148,7 +164,7 @@ export function IncidentsPage({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || bulkModalOpen) return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || bulkModalOpen || subTab !== "queue") return;
       if (!filtered.length) return;
       const idx = filtered.findIndex((i) => i.id === selected?.id);
       if (e.key === "j" || e.key === "ArrowDown") {
@@ -163,7 +179,7 @@ export function IncidentsPage({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filtered, selected?.id, onSelect, bulkModalOpen]);
+  }, [filtered, selected?.id, onSelect, bulkModalOpen, subTab]);
 
   const visibleActionableIds = useMemo(
     () => filtered.filter((i) => i.status === "OPEN" || i.status === "INVESTIGATING").map((i) => i.id),
@@ -290,6 +306,16 @@ export function IncidentsPage({
     }
   }
 
+  async function handleRevokeSuppression(ruleId: number) {
+    setBusy(true);
+    try {
+      await client.deleteSuppression(ruleId);
+      await onRefresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handleCopyCef() {
     if (!selected?.cef) return;
     navigator.clipboard?.writeText(selected.cef);
@@ -318,218 +344,261 @@ export function IncidentsPage({
   const selectedDevice = selected?.affected_device_id ? deviceById.get(selected.affected_device_id) : undefined;
 
   return (
-    <div className="space-y-4">
-      {undoBatch && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FFEBB9]/35 bg-[#FFEBB9]/10 px-4 py-2.5 text-xs text-[#FFEBB9]">
-          <span>{undoBatch.label}</span>
-          <div className="flex items-center gap-2">
-            <button
-              disabled={busy}
-              onClick={handleUndo}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#FFEBB9]/50 bg-[#FFEBB9]/15 px-3 py-1 font-semibold text-[#FFEBB9] transition hover:bg-[#FFEBB9]/25 disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Undo
-            </button>
-            <button
-              onClick={() => setUndoBatch(null)}
-              aria-label="Dismiss undo"
-              className="rounded p-1 text-[#FFEBB9]/75 hover:text-[#FFEBB9]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+    <div className="space-y-5">
+      <PageHeader
+        title="Incidents"
+        subtitle="Correlated OT/ICS incidents, explainable AI attribution, interactive MITRE playbooks, and FP suppression"
+        subTabs={[
+          { id: "queue", label: "Triage Queue", count: counts.OPEN + counts.INVESTIGATING },
+          { id: "suppressions", label: "Suppressions & Mutes", count: suppressions.length },
+        ]}
+        activeSubTab={subTab}
+        onSubTabChange={onSubTabChange}
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STATUS_FILTERS.map((st) => (
-            <button
-              key={st}
-              onClick={() => setFilter(st)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                filter === st
-                  ? "border-[#38BDF8]/55 bg-[#38BDF8]/15 text-[#E0F2FE]"
-                  : "border-white/10 bg-[#101219] text-[#A3ABBD] hover:border-white/20 hover:text-[#F4F6FA]"
-              }`}
-            >
-              {formatStatusLabel(st)}{" "}
-              <span className="ml-1 font-mono text-[10px] opacity-85">({counts[st] ?? 0})</span>
-            </button>
-          ))}
-        </div>
+      <KpiStrip
+        items={[
+          {
+            label: "Open",
+            value: counts.OPEN,
+            accent: counts.OPEN > 0 ? "crimson" : "default",
+            caption: "Untriaged alerts awaiting analyst review",
+          },
+          {
+            label: "Investigating",
+            value: counts.INVESTIGATING,
+            accent: counts.INVESTIGATING > 0 ? "ice" : "default",
+            caption: "Active SOC response in progress",
+          },
+          {
+            label: "Resolved",
+            value: counts.RESOLVED,
+            accent: "green",
+            caption: "Closed with immutable audit trail",
+          },
+          {
+            label: "False Positives",
+            value: counts.FALSE_POSITIVE,
+            accent: "cream",
+            caption: `${suppressions.length} active suppression/mute rules`,
+          },
+        ]}
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E96AA]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search device, zone, MITRE..."
-              className="w-64 rounded-lg border border-white/12 bg-[#0D1017] py-1.5 pl-8 pr-3 text-xs text-[#F4F6FA] placeholder-[#8E96AA] focus:border-[#38BDF8] focus:outline-none"
-            />
-          </div>
+      {subTab === "suppressions" ? (
+        <SuppressionsPanel suppressions={suppressions} busy={busy} onRevoke={handleRevokeSuppression} />
+      ) : (
+        <div className="space-y-4">
+          {undoBatch && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E4E7]/35 bg-[#E4E4E7]/10 px-4 py-2.5 text-xs text-[#E4E4E7]">
+              <span>{undoBatch.label}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={busy}
+                  onClick={handleUndo}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E4E4E7]/50 bg-[#E4E4E7]/15 px-3 py-1 font-semibold text-[#E4E4E7] transition hover:bg-[#E4E4E7]/25 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Undo
+                </button>
+                <button
+                  onClick={() => setUndoBatch(null)}
+                  aria-label="Dismiss undo"
+                  className="rounded p-1 text-[#E4E4E7]/75 hover:text-[#E4E4E7]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
-          <select
-            value={severityFilter}
-            onChange={(e) => setSeverityFilter(e.target.value)}
-            className="rounded-lg border border-white/12 bg-[#0D1017] px-2.5 py-1.5 text-xs text-[#E4E8F0] focus:border-[#F96246] focus:outline-none"
-          >
-            {SEVERITY_FILTERS.map((s) => (
-              <option key={s} value={s}>
-                {s === "ALL" ? "All Severities" : s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value as "risk" | "newest")}
-            aria-label="Sort incidents"
-            className="rounded-lg border border-white/12 bg-[#0D1017] px-2.5 py-1.5 text-xs text-[#E4E8F0] focus:border-[#F96246] focus:outline-none"
-          >
-            <option value="risk">Sort: Risk Priority</option>
-            <option value="newest">Sort: Newest First</option>
-          </select>
-
-          <button
-            disabled={busy || selectedActionableIds.length === 0}
-            onClick={() => setBulkModalOpen(true)}
-            title={
-              selectedActionableIds.length === 0
-                ? "Select one or more Open/Investigating incidents using checkboxes first"
-                : `Resolve ${selectedActionableIds.length} selected incidents with a closure reason`
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 py-1.5 text-xs font-medium text-[#FFEBB9] transition hover:border-[#F96246]/50 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <CheckCheck className="h-3.5 w-3.5" />
-            Resolve Selected ({selectedActionableIds.length})
-          </button>
-        </div>
-      </div>
-
-      {incidentTotal > incidents.length && (
-        <div className="rounded-lg border border-white/10 bg-[#10131C] px-3.5 py-2 text-xs text-[#A3ABBD]">
-          Showing latest <span className="font-mono font-semibold text-[#F4F6FA]">{incidents.length}</span> of{" "}
-          <span className="font-mono font-semibold text-[#F4F6FA]">{incidentTotal}</span> total recorded incidents
-          (status tab totals reflect all {incidentTotal} database records).
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="siem-card p-4 xl:col-span-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h3 className="text-[14px] font-medium text-[#F4F6FA]">
-                {viewMode === "chains" ? `Asset Cases (${assetChains.length})` : `Incident Queue (${filtered.length})`}
-              </h3>
-              <span className="hidden font-mono text-[10px] text-[#8E96AA] sm:inline" title="Use J/K or Up/Down arrows">
-                ↑/↓
-              </span>
+          {/* Filter + Search + Sort + Safe Bulk Actions Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STATUS_FILTERS.map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setFilter(st)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    filter === st
+                      ? "border-white/25 bg-white/[0.08] text-[#FAFAFA]"
+                      : "border-white/[0.08] bg-[#111114] text-[#939CB0] hover:border-white/20 hover:text-[#FAFAFA]"
+                  }`}
+                >
+                  {formatStatusLabel(st)}{" "}
+                  <span className="ml-1 font-mono text-[10px] opacity-80">({counts[st] ?? 0})</span>
+                </button>
+              ))}
             </div>
 
-            <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0C12] p-0.5 text-[11px]">
-              <button
-                onClick={() => setViewMode("individual")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
-                  viewMode === "individual" ? "bg-[#38BDF8]/20 text-[#E0F2FE]" : "text-[#9AA2B5] hover:text-[#F4F6FA]"
-                }`}
-              >
-                <List className="h-3 w-3" />
-                Individual
-              </button>
-              <button
-                onClick={() => setViewMode("chains")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
-                  viewMode === "chains" ? "bg-[#38BDF8]/20 text-[#E0F2FE]" : "text-[#9AA2B5] hover:text-[#F4F6FA]"
-                }`}
-              >
-                <GitBranch className="h-3 w-3" />
-                Attack Chains
-              </button>
-            </div>
-          </div>
-
-          {viewMode === "individual" && visibleActionableIds.length > 0 && (
-            <div className="mb-2.5 flex items-center justify-between border-b border-white/6 pb-2 text-[11px] text-[#A3ABBD]">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-[#F4F6FA]">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#667085]" />
                 <input
-                  type="checkbox"
-                  checked={allVisibleSelected}
-                  onChange={toggleSelectAllVisible}
-                  className="accent-[#38BDF8]"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter queue..."
+                  className="w-52 rounded-lg border border-white/[0.09] bg-[#111114] py-1.5 pl-8 pr-3 text-xs text-[#FAFAFA] placeholder-[#667085] focus:border-white/30 focus:outline-none"
                 />
-                Select all actionable ({visibleActionableIds.length})
-              </label>
-              <span className="text-[10px] text-[#8E96AA]">
-                {sortMode === "risk" ? "Ordered by Severity + Asset Criticality" : "Ordered by Most Recent"}
-              </span>
+              </div>
+
+              <select
+                value={severityFilter}
+                onChange={(e) => setSeverityFilter(e.target.value)}
+                className="rounded-lg border border-white/[0.09] bg-[#111114] px-2.5 py-1.5 text-xs text-[#E4E4E7] focus:border-white/30 focus:outline-none"
+              >
+                {SEVERITY_FILTERS.map((s) => (
+                  <option key={s} value={s}>
+                    {s === "ALL" ? "All Severities" : s}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as "risk" | "newest")}
+                aria-label="Sort incidents"
+                className="rounded-lg border border-white/[0.09] bg-[#111114] px-2.5 py-1.5 text-xs text-[#E4E4E7] focus:border-white/30 focus:outline-none"
+              >
+                <option value="risk">Sort: Risk Priority</option>
+                <option value="newest">Sort: Newest First</option>
+              </select>
+
+              <button
+                disabled={busy || selectedActionableIds.length === 0}
+                onClick={() => setBulkModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E4E4E7] transition hover:border-white/25 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                Resolve Selected ({selectedActionableIds.length})
+              </button>
+            </div>
+          </div>
+
+          {incidentTotal > incidents.length && (
+            <div className="rounded-lg border border-white/[0.07] bg-[#111114] px-3.5 py-2 text-xs text-[#939CB0]">
+              Showing latest <span className="font-mono font-semibold text-[#FAFAFA]">{incidents.length}</span> of{" "}
+              <span className="font-mono font-semibold text-[#FAFAFA]">{incidentTotal}</span> recorded incidents.
             </div>
           )}
 
-          {filtered.length === 0 ? (
-            <p className="text-sm text-[#A3ABBD]">No incidents match the current filters.</p>
-          ) : viewMode === "chains" ? (
-            <AttackChainList
-              groups={assetChains}
-              selectedIncidentId={selected?.id ?? null}
-              expandedChainKey={expandedChainKey}
-              onToggleExpand={setExpandedChainKey}
-              onSelectIncident={onSelect}
-            />
-          ) : (
-            <IndividualIncidentList
-              incidents={filtered}
-              deviceById={deviceById}
-              selectedIncidentId={selected?.id ?? null}
-              checkedIds={checkedIds}
-              showStatusTag={filter === "ALL"}
-              onSelectIncident={onSelect}
-              onToggleCheck={toggleRowCheck}
-            />
-          )}
-        </div>
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <div className="siem-card p-4 xl:col-span-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[13px] font-semibold text-[#FAFAFA]">
+                    {viewMode === "chains"
+                      ? `Asset Cases (${assetChains.length})`
+                      : `Incident Queue (${filtered.length})`}
+                  </h3>
+                  <span className="hidden font-mono text-[10px] text-[#667085] sm:inline" title="Use J/K or Up/Down arrows">
+                    ↑/↓
+                  </span>
+                </div>
 
-        <div className="siem-card p-5 xl:col-span-7">
-          <IncidentDetailPanel
-            incident={selected}
-            device={selectedDevice}
-            activeModel={activeModel}
-            relatedAssetIncidents={relatedAssetIncidents}
-            notes={notes}
-            showNoteBox={showNoteBox}
-            noteInputRef={noteInputRef}
-            suppressOnFp={suppressOnFp}
+                <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#09090B] p-0.5 text-[11px]">
+                  <button
+                    onClick={() => setViewMode("individual")}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+                      viewMode === "individual" ? "bg-white/[0.10] text-[#FAFAFA]" : "text-[#71717A] hover:text-[#FAFAFA]"
+                    }`}
+                  >
+                    <List className="h-3 w-3" />
+                    Individual
+                  </button>
+                  <button
+                    onClick={() => setViewMode("chains")}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+                      viewMode === "chains" ? "bg-white/[0.10] text-[#FAFAFA]" : "text-[#71717A] hover:text-[#FAFAFA]"
+                    }`}
+                  >
+                    <GitBranch className="h-3 w-3" />
+                    Attack Chains
+                  </button>
+                </div>
+              </div>
+
+              {viewMode === "individual" && visibleActionableIds.length > 0 && (
+                <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.06] pb-2 text-[11px] text-[#939CB0]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-[#FAFAFA]">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      className="accent-[#FAFAFA]"
+                    />
+                    Select all actionable ({visibleActionableIds.length})
+                  </label>
+                  <span className="text-[10px] text-[#667085]">
+                    {sortMode === "risk" ? "By Risk Priority" : "By Most Recent"}
+                  </span>
+                </div>
+              )}
+
+              {filtered.length === 0 ? (
+                <p className="py-8 text-center text-xs text-[#7D869B]">No incidents match the current filters.</p>
+              ) : viewMode === "chains" ? (
+                <AttackChainList
+                  groups={assetChains}
+                  selectedIncidentId={selected?.id ?? null}
+                  expandedChainKey={expandedChainKey}
+                  onToggleExpand={setExpandedChainKey}
+                  onSelectIncident={onSelect}
+                />
+              ) : (
+                <IndividualIncidentList
+                  incidents={filtered}
+                  deviceById={deviceById}
+                  selectedIncidentId={selected?.id ?? null}
+                  checkedIds={checkedIds}
+                  showStatusTag={filter === "ALL"}
+                  onSelectIncident={onSelect}
+                  onToggleCheck={toggleRowCheck}
+                />
+              )}
+            </div>
+
+            <div className="siem-card p-5 xl:col-span-7">
+              <IncidentDetailPanel
+                incident={selected}
+                device={selectedDevice}
+                activeModel={activeModel}
+                relatedAssetIncidents={relatedAssetIncidents}
+                notes={notes}
+                showNoteBox={showNoteBox}
+                noteInputRef={noteInputRef}
+                suppressOnFp={suppressOnFp}
+                busy={busy}
+                copied={copied}
+                feedback={feedback}
+                completedPlaybookSteps={selected ? (playbookChecks[selected.id] ?? []) : []}
+                onSelectIncident={onSelect}
+                onTriage={handleTriage}
+                onSaveNote={handleSaveNoteOnly}
+                onNotesChange={setNotes}
+                onToggleNoteBox={() => {
+                  setShowNoteBox((v) => !v);
+                  setTimeout(() => noteInputRef.current?.focus(), 40);
+                }}
+                onToggleSuppressOnFp={setSuppressOnFp}
+                onCopyCef={handleCopyCef}
+                onTogglePlaybookStep={togglePlaybookStep}
+                onAppendPlaybookToNote={appendPlaybookToNote}
+              />
+            </div>
+          </div>
+
+          <BulkTriageModal
+            open={bulkModalOpen}
+            count={selectedActionableIds.length}
+            reason={bulkReason}
             busy={busy}
-            copied={copied}
-            feedback={feedback}
-            completedPlaybookSteps={selected ? (playbookChecks[selected.id] ?? []) : []}
-            onSelectIncident={onSelect}
-            onTriage={handleTriage}
-            onSaveNote={handleSaveNoteOnly}
-            onNotesChange={setNotes}
-            onToggleNoteBox={() => {
-              setShowNoteBox((v) => !v);
-              setTimeout(() => noteInputRef.current?.focus(), 40);
-            }}
-            onToggleSuppressOnFp={setSuppressOnFp}
-            onCopyCef={handleCopyCef}
-            onTogglePlaybookStep={togglePlaybookStep}
-            onAppendPlaybookToNote={appendPlaybookToNote}
+            onReasonChange={setBulkReason}
+            onClose={() => setBulkModalOpen(false)}
+            onConfirm={confirmBulkResolve}
           />
         </div>
-      </div>
-
-      <BulkTriageModal
-        open={bulkModalOpen}
-        count={selectedActionableIds.length}
-        reason={bulkReason}
-        busy={busy}
-        onReasonChange={setBulkReason}
-        onClose={() => setBulkModalOpen(false)}
-        onConfirm={confirmBulkResolve}
-      />
+      )}
     </div>
   );
 }

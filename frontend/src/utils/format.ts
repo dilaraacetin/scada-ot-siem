@@ -81,12 +81,12 @@ export function formatDuration(firstIso?: string | null, lastIso?: string | null
 export function alertBannerGradient(severity?: Severity | string): string {
   switch ((severity ?? "").toUpperCase()) {
     case "CRITICAL":
-      return "linear-gradient(90deg, #6E071B 0%, #B70C2C 38%, #F9103A 70%, #9E0A26 100%)";
+      return "linear-gradient(90deg, #450A0A 0%, #991B1B 50%, #7F1D1D 100%)";
     case "HIGH":
-      return "linear-gradient(90deg, #5A1E0C 0%, #A93818 45%, #D9532F 75%, #7E2810 100%)";
+      return "linear-gradient(90deg, #422006 0%, #854D0E 50%, #713F12 100%)";
     case "MEDIUM":
-      return "linear-gradient(90deg, #3D2B08 0%, #7C5610 48%, #A17014 78%, #573C0B 100%)";
+      return "linear-gradient(90deg, #18181B 0%, #27272A 50%, #18181B 100%)";
     default:
-      return "linear-gradient(90deg, #162036 0%, #243659 50%, #1B2945 100%)";
+      return "linear-gradient(90deg, #18181B 0%, #27272A 50%, #18181B 100%)";
   }
 }

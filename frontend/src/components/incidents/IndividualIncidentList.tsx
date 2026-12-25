@@ -55,8 +55,8 @@ export function IndividualIncidentList({
             }}
             className={`w-full cursor-pointer rounded-xl border p-3.5 text-left transition ${
               selectedIncidentId === inc.id
-                ? "border-[#38BDF8]/65 bg-gradient-to-r from-[#38BDF8]/12 to-[#13161F]"
-                : "border-white/8 bg-[#0D1017] hover:border-white/20"
+                ? "border-white/30 bg-gradient-to-r from-white/[0.07] to-[#111114]"
+                : "border-white/8 bg-[#111114] hover:border-white/20"
             }`}
           >
             <div className="flex items-start justify-between gap-2">
@@ -68,7 +68,7 @@ export function IndividualIncidentList({
                     aria-label={`Select incident #${inc.id}`}
                     onClick={(e) => e.stopPropagation()}
                     onChange={() => onToggleCheck(inc.id)}
-                    className="h-3.5 w-3.5 accent-[#38BDF8]"
+                    className="h-3.5 w-3.5 accent-[#FAFAFA]"
                   />
                 )}
                 <span
@@ -82,7 +82,7 @@ export function IndividualIncidentList({
                   {inc.severity}
                 </span>
                 {inc.is_simulated && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#A855F7]/45 bg-[#A855F7]/15 px-2 py-0.5 text-[10px] font-semibold text-[#E9D5FF]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/[0.07] px-2 py-0.5 text-[10px] font-semibold text-[#E4E4E7]">
                     <FlaskConical className="h-2.5 w-2.5" />
                     SIMULATED
                   </span>
@@ -94,24 +94,24 @@ export function IndividualIncidentList({
               >
                 <div
                   className={`inline-flex items-center gap-1 ${
-                    isFutureTimestamp(inc.last_seen) ? "text-[#EAB308]" : "text-[#A3ABBD]"
+                    isFutureTimestamp(inc.last_seen) ? "text-[#EAB308]" : "text-[#A1A1AA]"
                   }`}
                 >
                   <Clock className="h-3 w-3" />
                   {formatRelativeTime(inc.last_seen)}
                 </div>
-                <div className="text-[#8E96AA]">{formatDateTimeCompact(inc.last_seen)}</div>
+                <div className="text-[#71717A]">{formatDateTimeCompact(inc.last_seen)}</div>
               </div>
             </div>
             <div className="mt-1.5 flex items-baseline justify-between gap-2">
-              <span className="text-sm font-medium text-[#F4F6FA]">{inc.attack_type}</span>
+              <span className="text-sm font-medium text-[#FAFAFA]">{inc.attack_type}</span>
               {showStatusTag && (
-                <span className="shrink-0 font-mono text-[11px] text-[#9AA2B5]">
+                <span className="shrink-0 font-mono text-[11px] text-[#A1A1AA]">
                   {formatStatusLabel(inc.status)}
                 </span>
               )}
             </div>
-            <div className="mt-1 text-xs text-[#A3ABBD]">
+            <div className="mt-1 text-xs text-[#A1A1AA]">
               {inc.affected_device_name || "Unknown"} · {formatZoneShort(inc.affected_zone)}
             </div>
           </div>

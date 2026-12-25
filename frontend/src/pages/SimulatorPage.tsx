@@ -62,26 +62,26 @@ export function SimulatorPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A855F7]/35 bg-[#A855F7]/10 px-4 py-3 text-xs text-[#E9D5FF]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-3 text-xs text-[#E4E4E7]">
         <div className="flex items-center gap-2">
-          <FlaskConical className="h-4 w-4 shrink-0 text-[#C084FC]" />
+          <FlaskConical className="h-4 w-4 shrink-0 text-[#A1A1AA]" />
           <span>
             <strong>Controlled Red-Team Sandbox:</strong> Attacks triggered here are permanently tagged{" "}
-            <span className="rounded bg-[#A855F7]/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+            <span className="rounded bg-white/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
               SIMULATED
             </span>{" "}
             in the incident queue and audit trail so drills are never mistaken for live OT compromises.
           </span>
         </div>
         {status?.calibration_mode && (
-          <span className="font-mono text-[11px] text-[#FFEBB9]">
+          <span className="font-mono text-[11px] text-[#E4E4E7]">
             Note: Engine is currently calibrating — alerts will fire once monitoring is active.
           </span>
         )}
       </div>
 
       {isCalibrating && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#EAB308]/40 bg-[#EAB308]/10 px-4 py-2.5 text-xs text-[#FFEBB9]">
+        <div className="flex items-center gap-2 rounded-xl border border-[#EAB308]/40 bg-[#EAB308]/10 px-4 py-2.5 text-xs text-[#E4E4E7]">
           <Lock className="h-4 w-4 shrink-0 text-[#EAB308]" />
           <span>
             <strong>Locked during calibration ({status?.total_scores ?? 0}/{status?.auto_calibration_target ?? 180} windows):</strong>{" "}
@@ -91,8 +91,8 @@ export function SimulatorPage({
       )}
 
       {!isAdmin && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#F96246]/35 bg-[#F96246]/10 px-4 py-2.5 text-xs text-[#FFEBB9]">
-          <Lock className="h-4 w-4 shrink-0 text-[#F96246]" />
+        <div className="flex items-center gap-2 rounded-xl border border-white/18 bg-white/[0.05] px-4 py-2.5 text-xs text-[#E4E4E7]">
+          <Lock className="h-4 w-4 shrink-0 text-[#E4E4E7]" />
           <span>
             <strong>Admin role required:</strong> Analyst sessions cannot inject simulated attacks. Switch to{" "}
             <strong>Admin</strong> in the Demo Role toggle (top-right) to run drills.
@@ -101,7 +101,7 @@ export function SimulatorPage({
       )}
 
       {msg && (
-        <div className="rounded-xl border border-[#F96246]/40 bg-[#F96246]/12 px-4 py-2.5 text-xs text-[#FFEBB9]">
+        <div className="rounded-xl border border-white/20 bg-white/[0.06] px-4 py-2.5 text-xs text-[#E4E4E7]">
           {msg}
         </div>
       )}
@@ -109,11 +109,11 @@ export function SimulatorPage({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className={`siem-card space-y-4 p-5 lg:col-span-6 ${!isAdmin || isCalibrating ? "opacity-70" : ""}`}>
           <div className="flex items-center justify-between">
-            <h3 className="text-[15px] font-medium text-[#F4F6FA]">OT/ICS Attack Drill Launcher</h3>
-            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-medium text-[#C5CBD8]">
+            <h3 className="text-[15px] font-medium text-[#FAFAFA]">OT/ICS Attack Drill Launcher</h3>
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-medium text-[#D4D4D8]">
               {!isAdmin ? (
                 <>
-                  <Lock className="h-3 w-3 text-[#F96246]" /> Admin Only
+                  <Lock className="h-3 w-3 text-[#E4E4E7]" /> Admin Only
                 </>
               ) : isCalibrating ? (
                 <>
@@ -126,12 +126,12 @@ export function SimulatorPage({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs text-[#A3ABBD]">Attack Scenario (MITRE ATT&amp;CK for ICS)</label>
+            <label className="block text-xs text-[#A1A1AA]">Attack Scenario (MITRE ATT&amp;CK for ICS)</label>
             <select
               disabled={!canTrigger}
               value={attackType}
               onChange={(e) => setAttackType(e.target.value)}
-              className="w-full rounded-lg border border-white/12 bg-[#0A0C12] p-2.5 text-sm text-[#F4F6FA] focus:border-[#38BDF8] focus:outline-none disabled:cursor-not-allowed"
+              className="w-full rounded-lg border border-white/12 bg-[#09090B] p-2.5 text-sm text-[#FAFAFA] focus:border-white/35 focus:outline-none disabled:cursor-not-allowed"
             >
               {(status?.attack_scenarios ?? ["Modbus Write Command Anomaly"]).map((sc) => (
                 <option key={sc} value={sc}>
@@ -143,9 +143,9 @@ export function SimulatorPage({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs text-[#A3ABBD]">
+              <label className="block text-xs text-[#A1A1AA]">
                 Attack Severity:{" "}
-                <span className="font-mono text-[#FFEBB9]">
+                <span className="font-mono text-[#E4E4E7]">
                   {severity.toFixed(2)} · {severityLabel}
                 </span>
               </label>
@@ -157,9 +157,9 @@ export function SimulatorPage({
                 step={0.05}
                 value={severity}
                 onChange={(e) => setSeverity(Number(e.target.value))}
-                className="mt-2 w-full accent-[#38BDF8] disabled:cursor-not-allowed"
+                className="mt-2 w-full accent-[#FAFAFA] disabled:cursor-not-allowed"
               />
-              <div className="mt-1 flex justify-between font-mono text-[10px] text-[#9AA2B5]">
+              <div className="mt-1 flex justify-between font-mono text-[10px] text-[#A1A1AA]">
                 <span>0.10 Min</span>
                 <span>1.00 Full</span>
                 <span>1.50 Max</span>
@@ -167,7 +167,7 @@ export function SimulatorPage({
             </div>
 
             <div>
-              <label className="block text-xs text-[#A3ABBD]">Duration (telemetry windows / min)</label>
+              <label className="block text-xs text-[#A1A1AA]">Duration (telemetry windows / min)</label>
               <input
                 disabled={!canTrigger}
                 type="number"
@@ -175,7 +175,7 @@ export function SimulatorPage({
                 max={5}
                 value={duration}
                 onChange={(e) => setDuration(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-lg border border-white/12 bg-[#0A0C12] p-2 text-sm text-[#F4F6FA] disabled:cursor-not-allowed"
+                className="mt-1.5 w-full rounded-lg border border-white/12 bg-[#09090B] p-2 text-sm text-[#FAFAFA] disabled:cursor-not-allowed"
               />
             </div>
           </div>
@@ -183,7 +183,7 @@ export function SimulatorPage({
           <button
             disabled={!canTrigger}
             onClick={handleTrigger}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-2 text-xs font-semibold text-[#090B11] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#FAFAFA] px-4 py-2 text-xs font-semibold text-[#09090B] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Play className="h-3.5 w-3.5" />
             {busy
@@ -196,15 +196,15 @@ export function SimulatorPage({
 
         <div className="siem-card flex flex-col justify-between p-5 lg:col-span-6">
           <div>
-            <h3 className="text-[15px] font-medium text-[#F4F6FA]">
+            <h3 className="text-[15px] font-medium text-[#FAFAFA]">
               Recent Simulated Drill Incidents ({simulatedIncidents.length})
             </h3>
-            <p className="mt-0.5 text-xs text-[#A3ABBD]">
+            <p className="mt-0.5 text-xs text-[#A1A1AA]">
               Incidents created from manual red-team drills appear here and with a purple SIMULATED tag in the main queue.
             </p>
 
             {simulatedIncidents.length === 0 ? (
-              <p className="mt-6 text-xs text-[#A3ABBD]">
+              <p className="mt-6 text-xs text-[#A1A1AA]">
                 No tagged simulated drill incidents in the current window. Note: drills triggered prior to the{" "}
                 <code>is_simulated</code> tagging schema appear in Engine Settings → Immutable Audit Trail under{" "}
                 <code>SIMULATE_ATTACK</code>.
@@ -215,7 +215,7 @@ export function SimulatorPage({
                   <button
                     key={inc.id}
                     onClick={() => onInspectIncident(inc.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#A855F7]/25 bg-[#0D1017] px-3.5 py-2.5 text-left transition hover:border-[#A855F7]/60"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/12 bg-[#111114] px-3.5 py-2.5 text-left transition hover:border-white/30"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -224,16 +224,16 @@ export function SimulatorPage({
                         >
                           {inc.severity}
                         </span>
-                        <span className="truncate text-xs font-medium text-[#F4F6FA]">
+                        <span className="truncate text-xs font-medium text-[#FAFAFA]">
                           #{inc.id} {inc.attack_type}
                         </span>
                       </div>
-                      <div className="mt-1 text-[11px] text-[#A3ABBD]">
+                      <div className="mt-1 text-[11px] text-[#A1A1AA]">
                         {inc.affected_device_name || "Unknown"} · {formatHits(inc.hit_count)} ·{" "}
                         {formatStatusLabel(inc.status)} · {formatRelativeTime(inc.last_seen)}
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-[#C084FC]" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-[#A1A1AA]" />
                   </button>
                 ))}
               </div>

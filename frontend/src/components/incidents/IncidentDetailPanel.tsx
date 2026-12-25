@@ -69,7 +69,7 @@ export function IncidentDetailPanel({
 }: Props) {
   if (!incident) {
     return (
-      <div className="flex h-64 items-center justify-center text-sm text-[#A3ABBD]">
+      <div className="flex h-64 items-center justify-center text-sm text-[#A1A1AA]">
         Select an incident to inspect XAI attribution and perform SOC triage.
       </div>
     );
@@ -99,62 +99,62 @@ export function IncidentDetailPanel({
           >
             {incident.severity}
           </span>
-          <span className="rounded-md border border-white/12 bg-white/5 px-2 py-0.5 font-mono text-xs text-[#E4E8F0]">
+          <span className="rounded-md border border-white/12 bg-white/5 px-2 py-0.5 font-mono text-xs text-[#E4E4E7]">
             {formatStatusLabel(incident.status)}
           </span>
           <span className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${sourceBadge.cls}`}>
             {sourceBadge.text}
           </span>
           {incident.is_simulated && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#A855F7]/50 bg-[#A855F7]/15 px-2.5 py-0.5 text-xs font-semibold text-[#E9D5FF]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/22 bg-white/[0.07] px-2.5 py-0.5 text-xs font-semibold text-[#E4E4E7]">
               <FlaskConical className="h-3 w-3" />
               SIMULATED DRILL
             </span>
           )}
           {incident.model.toLowerCase() !== activeModel.toLowerCase() && (
-            <span className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[11px] text-[#E0F2FE]">
+            <span className="rounded-md border border-white/20 bg-white/[0.08] px-2 py-0.5 font-mono text-[11px] text-[#FAFAFA]">
               Historical · {incident.model.toUpperCase()} (Active: {activeModel.toUpperCase()})
             </span>
           )}
-          <span className="font-mono text-xs text-[#FFEBB9]">
+          <span className="font-mono text-xs text-[#E4E4E7]">
             MITRE {incident.mitre_id} · {incident.mitre_name} ({incident.mitre_tactic})
           </span>
         </div>
 
-        <h3 className="mt-2 text-lg font-semibold text-[#F4F6FA]">
+        <h3 className="mt-2 text-lg font-semibold text-[#FAFAFA]">
           #{incident.id} · {incident.attack_type}
         </h3>
 
-        <p className="mt-1 text-xs text-[#A3ABBD]">
-          Asset: <span className="font-medium text-[#F4F6FA]">{incident.affected_device_name || "Unknown"}</span>
-          {device ? <span className="ml-1 font-mono text-[#FFEBB9]">({device.ip_address})</span> : null}
-          {" · "}Zone: <span className="text-[#E4E8F0]">{formatZoneShort(incident.affected_zone)}</span>
-          {" · "}Model: <span className="font-mono text-[#E4E8F0]">{incident.model.toUpperCase()}</span>
+        <p className="mt-1 text-xs text-[#A1A1AA]">
+          Asset: <span className="font-medium text-[#FAFAFA]">{incident.affected_device_name || "Unknown"}</span>
+          {device ? <span className="ml-1 font-mono text-[#E4E4E7]">({device.ip_address})</span> : null}
+          {" · "}Zone: <span className="text-[#E4E4E7]">{formatZoneShort(incident.affected_zone)}</span>
+          {" · "}Model: <span className="font-mono text-[#E4E4E7]">{incident.model.toUpperCase()}</span>
           {" · "}
           {formatHits(incident.hit_count, "correlated hit")}
         </p>
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-white/8 bg-[#0C0E15] px-3 py-1.5 font-mono text-[11px] text-[#A3ABBD]">
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-white/8 bg-[#0C0C0F] px-3 py-1.5 font-mono text-[11px] text-[#A1A1AA]">
           <span>
-            First seen: <span className="text-[#E4E8F0]">{formatTimestamp(incident.first_seen)}</span>
+            First seen: <span className="text-[#E4E4E7]">{formatTimestamp(incident.first_seen)}</span>
           </span>
           <span>
-            Last seen: <span className="text-[#E4E8F0]">{formatTimestamp(incident.last_seen)}</span> (
+            Last seen: <span className="text-[#E4E4E7]">{formatTimestamp(incident.last_seen)}</span> (
             {formatRelativeTime(incident.last_seen)})
           </span>
           <span>
             Duration:{" "}
-            <span className="text-[#FFEBB9]">{formatDuration(incident.first_seen, incident.last_seen)}</span>
+            <span className="text-[#E4E4E7]">{formatDuration(incident.first_seen, incident.last_seen)}</span>
           </span>
         </div>
 
         {advisories.length > 0 && device && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F96246]/35 bg-[#F96246]/10 px-3 py-2 text-xs text-[#FFEBB9]">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#E4E4E7]">
             <div>
-              <span className="font-semibold text-[#F4F6FA]">
+              <span className="font-semibold text-[#FAFAFA]">
                 Unpatched Firmware ({device.vendor} {device.firmware_version}):
               </span>{" "}
-              <span className="font-mono text-[#FFD6DE]">
+              <span className="font-mono text-[#FCA5A5]">
                 {advisories[0].cve_id} ({advisories[0].advisory_id} · CVSS {advisories[0].cvss.toFixed(1)})
               </span>{" "}
               — {advisories[0].title}
@@ -166,13 +166,13 @@ export function IncidentDetailPanel({
           </div>
         )}
 
-        <div className="mt-3.5 space-y-2.5 rounded-xl border border-white/10 bg-[#0D1018] p-3">
+        <div className="mt-3.5 space-y-2.5 rounded-xl border border-white/10 bg-[#0E0E11] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 disabled={busy}
                 onClick={() => onTriage("INVESTIGATING")}
-                className="rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-[#090B11] transition hover:brightness-110 disabled:opacity-45"
+                className="rounded-lg bg-[#FAFAFA] px-3.5 py-1.5 text-xs font-semibold text-[#09090B] transition hover:brightness-110 disabled:opacity-45"
               >
                 Investigate
               </button>
@@ -186,14 +186,14 @@ export function IncidentDetailPanel({
               <button
                 disabled={busy}
                 onClick={() => onTriage("FALSE_POSITIVE")}
-                className="rounded-lg border border-white/15 bg-white/6 px-3 py-1.5 text-xs font-semibold text-[#E4E8F0] transition hover:border-white/30 hover:bg-white/12 disabled:opacity-45"
+                className="rounded-lg border border-white/15 bg-white/6 px-3 py-1.5 text-xs font-semibold text-[#E4E4E7] transition hover:border-white/30 hover:bg-white/12 disabled:opacity-45"
               >
                 False Positive
               </button>
               <button
                 type="button"
                 onClick={onToggleNoteBox}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1.5 text-xs font-medium text-[#C5CBD8] transition hover:border-[#FFEBB9]/40 hover:text-[#F4F6FA]"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1.5 text-xs font-medium text-[#D4D4D8] transition hover:border-[#E4E4E7]/40 hover:text-[#FAFAFA]"
               >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
                 {showNoteBox ? "Hide Note" : "Add Note"}
@@ -202,24 +202,24 @@ export function IncidentDetailPanel({
 
             <button
               onClick={onCopyCef}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1.5 text-xs text-[#D6DBE6] hover:border-[#F96246]"
+              className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1.5 text-xs text-[#D4D4D8] hover:border-white/30"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-[#FFEBB9]" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3.5 w-3.5 text-[#E4E4E7]" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? "CEF Copied" : "Copy CEF"}
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#A3ABBD]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#A1A1AA]">
             <label className="inline-flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
                 checked={suppressOnFp}
                 onChange={(e) => onToggleSuppressOnFp(e.target.checked)}
-                className="accent-[#38BDF8]"
+                className="accent-[#FAFAFA]"
               />
               Opt-in: auto-suppress similar alerts for 60m when marked False Positive
             </label>
-            {feedback && <span className="font-medium text-[#FFEBB9]">{feedback}</span>}
+            {feedback && <span className="font-medium text-[#E4E4E7]">{feedback}</span>}
           </div>
 
           {showNoteBox && (
@@ -230,12 +230,12 @@ export function IncidentDetailPanel({
                 onChange={(e) => onNotesChange(e.target.value)}
                 rows={2}
                 placeholder="Add analyst investigation note (logged to immutable audit trail)..."
-                className="flex-1 rounded-lg border border-white/12 bg-[#090B11] p-2 text-xs text-[#F4F6FA] placeholder-[#8E96AA] focus:border-[#F96246] focus:outline-none"
+                className="flex-1 rounded-lg border border-white/12 bg-[#09090B] p-2 text-xs text-[#FAFAFA] placeholder-[#71717A] focus:border-white/30 focus:outline-none"
               />
               <button
                 disabled={busy}
                 onClick={onSaveNote}
-                className="shrink-0 self-end rounded-lg border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-[#F4F6FA] hover:border-[#FFEBB9]/50 disabled:opacity-45"
+                className="shrink-0 self-end rounded-lg border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-[#FAFAFA] hover:border-[#E4E4E7]/50 disabled:opacity-45"
               >
                 Save Note
               </button>
@@ -247,27 +247,27 @@ export function IncidentDetailPanel({
       {relatedAssetIncidents.length > 1 && (
         <div className="siem-card-soft p-3.5">
           <div className="mb-2 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#FFEBB9]">
-              <GitBranch className="h-3.5 w-3.5 text-[#F96246]" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#E4E4E7]">
+              <GitBranch className="h-3.5 w-3.5 text-[#E4E4E7]" />
               Asset Timeline ({relatedAssetIncidents.length} incidents on {incident.affected_device_name})
             </span>
-            <span className="text-[11px] text-[#9AA2B5]">Click any stage to jump</span>
+            <span className="text-[11px] text-[#A1A1AA]">Click any stage to jump</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {relatedAssetIncidents.slice(-6).map((item, idx) => (
               <span key={item.id} className="inline-flex items-center gap-1.5">
-                {idx > 0 && <ArrowRight className="h-3 w-3 text-[#8E96AA]" />}
+                {idx > 0 && <ArrowRight className="h-3 w-3 text-[#71717A]" />}
                 <button
                   onClick={() => onSelectIncident(item.id)}
                   className={`rounded-lg border px-2 py-1 text-left text-[11px] transition ${
                     item.id === incident.id
-                      ? "border-[#38BDF8] bg-[#38BDF8]/15 text-[#F4F6FA]"
-                      : "border-white/10 bg-[#0A0C12] text-[#C5CBD8] hover:border-white/25"
+                      ? "border-white/35 bg-white/[0.09] text-[#FAFAFA]"
+                      : "border-white/10 bg-[#09090B] text-[#D4D4D8] hover:border-white/25"
                   }`}
                 >
-                  <span className="font-mono text-[#FFEBB9]">#{item.id}</span>{" "}
+                  <span className="font-mono text-[#E4E4E7]">#{item.id}</span>{" "}
                   {item.attack_type.replace(" Activity", "").replace(" Anomaly", "")}{" "}
-                  <span className="font-mono text-[10px] text-[#9AA2B5]">
+                  <span className="font-mono text-[10px] text-[#A1A1AA]">
                     ({formatShortTime(item.first_seen).replace(" UTC", "")})
                   </span>
                 </button>
@@ -298,17 +298,17 @@ export function IncidentDetailPanel({
               <button
                 type="button"
                 onClick={() => onAppendPlaybookToNote(playbookSteps)}
-                className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 text-[11px] font-medium text-[#E0F2FE] hover:bg-[#38BDF8]/20"
+                className="rounded-md border border-white/20 bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-[#FAFAFA] hover:bg-white/[0.12]"
               >
                 Log checked to note
               </button>
             )}
-            <span className="font-mono text-[11px] text-[#FFEBB9]">
+            <span className="font-mono text-[11px] text-[#E4E4E7]">
               {incident.mitre_id} · {incident.mitre_tactic}
             </span>
           </div>
         </div>
-        <ol className="space-y-2 text-xs text-[#D6DBE6]">
+        <ol className="space-y-2 text-xs text-[#D4D4D8]">
           {playbookSteps.map((step, idx) => {
             const checked = completedPlaybookSteps.includes(idx);
             return (
@@ -320,7 +320,7 @@ export function IncidentDetailPanel({
                     onChange={() => onTogglePlaybookStep(incident.id, idx)}
                     className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#22C55E]"
                   />
-                  <span className={`leading-relaxed ${checked ? "text-[#8E96AA] line-through" : ""}`}>{step}</span>
+                  <span className={`leading-relaxed ${checked ? "text-[#71717A] line-through" : ""}`}>{step}</span>
                 </label>
               </li>
             );
@@ -329,9 +329,9 @@ export function IncidentDetailPanel({
       </div>
 
       <details className="siem-card-soft p-4">
-        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#C5CBD8] hover:text-[#F4F6FA]">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#D4D4D8] hover:text-[#FAFAFA]">
           <span>Technical Evidence &amp; Telemetry Attribution</span>
-          <span className="font-mono text-[11px] font-normal normal-case text-[#9AA2B5]">
+          <span className="font-mono text-[11px] font-normal normal-case text-[#A1A1AA]">
             Score {incident.peak_score.toFixed(3)}
             {incident.threshold ? ` / ${incident.threshold.toFixed(3)}` : ""} · Top{" "}
             {incident.xai.top_features?.length ?? 0} channels · CEF
@@ -339,19 +339,19 @@ export function IncidentDetailPanel({
         </summary>
         <div className="mt-4 space-y-4">
           {incident.xai.matched_rules && incident.xai.matched_rules.length > 0 && (
-            <div className="rounded-lg border border-white/10 bg-[#0A0C12] p-3">
-              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#C5CBD8]">
+            <div className="rounded-lg border border-white/10 bg-[#09090B] p-3">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#D4D4D8]">
                 Matched Deterministic Rules &amp; Conduit Policies ({incident.xai.matched_rules.length})
               </div>
               <div className="space-y-1.5">
                 {incident.xai.matched_rules.map((r, idx) => (
                   <div
                     key={`${r.rule_id}-${idx}`}
-                    className="rounded border border-white/8 bg-[#0E111A] px-2.5 py-1.5 text-xs"
+                    className="rounded border border-white/8 bg-[#111114] px-2.5 py-1.5 text-xs"
                   >
-                    <span className="font-mono font-semibold text-[#FFEBB9]">{r.rule_id}</span>{" "}
-                    <span className="font-medium text-[#F4F6FA]">{r.title}</span>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#A3ABBD]">{r.evidence}</div>
+                    <span className="font-mono font-semibold text-[#E4E4E7]">{r.rule_id}</span>{" "}
+                    <span className="font-medium text-[#FAFAFA]">{r.title}</span>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#A1A1AA]">{r.evidence}</div>
                   </div>
                 ))}
               </div>
@@ -366,11 +366,11 @@ export function IncidentDetailPanel({
             activeModel={activeModel}
             section="technical"
           />
-          <div className="rounded-lg border border-white/8 bg-[#0A0C12] p-3">
-            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A3ABBD]">
+          <div className="rounded-lg border border-white/8 bg-[#09090B] p-3">
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
               Raw SIEM CEF Export Payload
             </div>
-            <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-[#FFEBB9]/90">
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-[#E4E4E7]/90">
               {incident.cef || "No CEF payload"}
             </pre>
           </div>

@@ -37,7 +37,7 @@ export function AttackChainList({
           <div
             key={group.key}
             className={`rounded-xl border transition ${
-              hasSelected ? "border-[#38BDF8]/60 bg-[#12151F]" : "border-white/8 bg-[#0D1017]"
+              hasSelected ? "border-white/30 bg-[#16161A]" : "border-white/8 bg-[#111114]"
             }`}
           >
             <button
@@ -50,9 +50,9 @@ export function AttackChainList({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {isExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#A3ABBD]" />
+                    <ChevronDown className="h-3.5 w-3.5 text-[#A1A1AA]" />
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5 text-[#A3ABBD]" />
+                    <ChevronRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
                   )}
                   <span
                     className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${actionPriorityBadgeClass(group.priority)}`}
@@ -65,43 +65,43 @@ export function AttackChainList({
                     {group.highestSeverity}
                   </span>
                   {group.hasSimulated && (
-                    <span className="rounded-full border border-[#A855F7]/45 bg-[#A855F7]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#E9D5FF]">
+                    <span className="rounded-full border border-white/20 bg-white/[0.07] px-1.5 py-0.5 text-[9px] font-semibold text-[#E4E4E7]">
                       SIM
                     </span>
                   )}
                 </div>
                 <div className="text-right font-mono text-[10px]">
-                  <div className={isFutureTimestamp(group.lastSeen) ? "text-[#EAB308]" : "text-[#A3ABBD]"}>
+                  <div className={isFutureTimestamp(group.lastSeen) ? "text-[#EAB308]" : "text-[#A1A1AA]"}>
                     {formatRelativeTime(group.lastSeen)}
                   </div>
-                  <div className="text-[#8E96AA]">{formatDateTimeCompact(group.lastSeen)}</div>
+                  <div className="text-[#71717A]">{formatDateTimeCompact(group.lastSeen)}</div>
                 </div>
               </div>
 
               <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold text-[#F4F6FA]">{group.deviceName}</span>
-                <span className="shrink-0 font-mono text-[11px] text-[#FFEBB9]">
+                <span className="text-sm font-semibold text-[#FAFAFA]">{group.deviceName}</span>
+                <span className="shrink-0 font-mono text-[11px] text-[#E4E4E7]">
                   {group.incidents.length} alert{group.incidents.length === 1 ? "" : "s"} ·{" "}
                   {formatHits(group.totalHits)}
                 </span>
               </div>
 
-              <div className="mt-1 text-[11px] text-[#9AA2B5]">
+              <div className="mt-1 text-[11px] text-[#A1A1AA]">
                 Zone: {formatZoneShort(group.zone)} · Span: {formatDuration(group.firstSeen, group.lastSeen)}
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-1">
                 {uniqueChain.slice(0, 4).map((stage, idx) => (
                   <span key={stage.id} className="inline-flex items-center gap-1">
-                    {idx > 0 && <ArrowRight className="h-3 w-3 text-[#8E96AA]" />}
-                    <span className="rounded border border-white/10 bg-[#090B11] px-2 py-0.5 text-[10px] text-[#D6DBE6]">
+                    {idx > 0 && <ArrowRight className="h-3 w-3 text-[#71717A]" />}
+                    <span className="rounded border border-white/10 bg-[#09090B] px-2 py-0.5 text-[10px] text-[#D4D4D8]">
                       {stage.attack_type.replace(" Activity", "").replace(" Anomaly", "")}{" "}
-                      <span className="font-mono text-[#FFEBB9]">{stage.mitre_id}</span>
+                      <span className="font-mono text-[#E4E4E7]">{stage.mitre_id}</span>
                     </span>
                   </span>
                 ))}
                 {uniqueChain.length > 4 && (
-                  <span className="text-[10px] text-[#9AA2B5]">+{uniqueChain.length - 4} more</span>
+                  <span className="text-[10px] text-[#A1A1AA]">+{uniqueChain.length - 4} more</span>
                 )}
               </div>
             </button>
@@ -114,8 +114,8 @@ export function AttackChainList({
                     onClick={() => onSelectIncident(inc.id)}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
                       selectedIncidentId === inc.id
-                        ? "bg-[#38BDF8]/15 text-[#F4F6FA]"
-                        : "text-[#C5CBD8] hover:bg-white/5"
+                        ? "bg-white/[0.09] text-[#FAFAFA]"
+                        : "text-[#D4D4D8] hover:bg-white/5"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -128,13 +128,13 @@ export function AttackChainList({
                         #{inc.id} {inc.attack_type}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-[#9AA2B5]">
+                    <span className="shrink-0 font-mono text-[10px] text-[#A1A1AA]">
                       {formatDateTimeCompact(inc.last_seen)}
                     </span>
                   </button>
                 ))}
                 {group.chronologicalStages.length > 12 && (
-                  <div className="px-2.5 py-1 text-[10px] text-[#9AA2B5]">
+                  <div className="px-2.5 py-1 text-[10px] text-[#A1A1AA]">
                     Showing 12 of {group.chronologicalStages.length} correlated incidents on this asset.
                   </div>
                 )}

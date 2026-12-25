@@ -35,16 +35,16 @@ const ZONE_LAYOUT: ZoneNode[] = [
 const SEV_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
 
 const HEAT_SEGMENTS = [
-  "#F9103A",
-  "#F9273D",
-  "#F94442",
-  "#F96246",
-  "#FA845E",
-  "#FBB182",
-  "#FCD4A0",
-  "#FFEBB9",
-  "#474D5C",
-  "#272B36",
+  "#EF4444",
+  "#DC2626",
+  "#EA580C",
+  "#EAB308",
+  "#CA8A04",
+  "#A1A1AA",
+  "#71717A",
+  "#52525B",
+  "#3F3F46",
+  "#27272A",
 ];
 
 export function ZoneTopologyMap({
@@ -124,11 +124,11 @@ export function ZoneTopologyMap({
 
   // Zone risk strictly mirrors OT Assets risk: highest open/investigating incident severity
   function zoneColor(sev: string | null): string {
-    if (sev === "CRITICAL") return "#F9103A";
-    if (sev === "HIGH") return "#F96246";
-    if (sev === "MEDIUM") return "#EAB308";
-    if (sev === "LOW") return "#FFEBB9";
-    return "#4A5164";
+    if (sev === "CRITICAL") return "#EF4444";
+    if (sev === "HIGH") return "#EAB308";
+    if (sev === "MEDIUM") return "#A1A1AA";
+    if (sev === "LOW") return "#71717A";
+    return "#3F3F46";
   }
 
   function zoneRiskLabel(sev: string | null): string {
@@ -138,21 +138,16 @@ export function ZoneTopologyMap({
 
   return (
     <div className="siem-card relative overflow-hidden p-5">
-      <div
-        className="pointer-events-none absolute -top-24 right-1/4 h-56 w-80 rounded-full opacity-15 blur-3xl"
-        style={{ background: "radial-gradient(circle, #F9103A 0%, transparent 70%)" }}
-      />
-
       <div className="relative mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h3 className="inline-flex items-center gap-1.5 text-[15px] font-medium text-[#F4F6FA]">
+          <h3 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#FAFAFA]">
             OT Zone Topology
             <InfoTip text="Click any IEC 62443 Zone on the map or table to inspect its PLC/Switch/HMI assets and open incidents in place." />
           </h3>
           <select
             value={selectedZone}
             onChange={(e) => setSelectedZone(e.target.value)}
-            className="rounded-lg border border-white/10 bg-[#0D1017] px-3 py-1.5 text-xs text-[#D6DBE6] focus:border-[#38BDF8] focus:outline-none"
+            className="rounded-lg border border-white/10 bg-[#09090B] px-3 py-1.5 text-xs text-[#E4E4E7] focus:border-white/30 focus:outline-none"
           >
             <option value="ALL">All IEC 62443 Zones (7)</option>
             {ZONE_LAYOUT.map((z) => (
@@ -166,7 +161,7 @@ export function ZoneTopologyMap({
 
       <div className="relative grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
-          <div className="relative rounded-xl border border-white/5 bg-[#0A0C12]/80 p-3">
+          <div className="relative rounded-xl border border-white/5 bg-[#09090B]/80 p-3">
             <svg viewBox="0 0 700 220" className="h-52 w-full">
               <defs>
                 <filter id="crimsonGlow" x="-40%" y="-40%" width="180%" height="180%">
@@ -183,10 +178,10 @@ export function ZoneTopologyMap({
               </pattern>
               <rect width="700" height="220" fill="url(#otGrid)" rx="8" />
 
-              <text x="48" y="22" fill="#9AA3B8" fontSize="9.5" fontWeight="600" letterSpacing="1.2">
+              <text x="48" y="22" fill="#A1A1AA" fontSize="9.5" fontWeight="600" letterSpacing="1.2">
                 WASTEWATER OT SEGMENT
               </text>
-              <text x="494" y="22" fill="#9AA3B8" fontSize="9.5" fontWeight="600" letterSpacing="1.2">
+              <text x="494" y="22" fill="#A1A1AA" fontSize="9.5" fontWeight="600" letterSpacing="1.2">
                 POTABLE WATER OT SEGMENT
               </text>
 
@@ -208,10 +203,10 @@ export function ZoneTopologyMap({
                   strokeWidth="1.5"
                 />
                 <circle r="5" fill="#38BDF8" />
-                <text y="38" textAnchor="middle" fill="#FFEBB9" fontSize="10" fontWeight="600">
+                <text y="38" textAnchor="middle" fill="#E4E4E7" fontSize="10" fontWeight="600">
                   SCADA CORE
                 </text>
-                <text y="51" textAnchor="middle" fill="#A3ABBD" fontSize="8.5">
+                <text y="51" textAnchor="middle" fill="#A1A1AA" fontSize="8.5">
                   OT-SIEM · DMZ
                 </text>
               </g>
@@ -251,7 +246,7 @@ export function ZoneTopologyMap({
                       strokeWidth={isSelected || st.highestSeverity ? "1.5" : "1"}
                     />
                     <circle cx="-44" cy="-5" r="3.5" fill={col} />
-                    <text x="-35" y="-1" fill="#F4F6FA" fontSize="9.5" fontWeight="600">
+                    <text x="-35" y="-1" fill="#FAFAFA" fontSize="9.5" fontWeight="600">
                       {z.short}
                     </text>
                     <text x="-35" y="12" fill="#A8B0C2" fontSize="8">
@@ -263,9 +258,9 @@ export function ZoneTopologyMap({
             </svg>
 
             <div className="mt-2 px-1">
-              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#A3ABBD]">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#A1A1AA]">
                 <span>Zone anomaly intensity</span>
-                <span className="font-mono text-[#FFEBB9]">
+                <span className="font-mono text-[#E4E4E7]">
                   {formatHits(totalAlerts, "correlated hit")}
                 </span>
               </div>
@@ -274,7 +269,7 @@ export function ZoneTopologyMap({
                   <div key={hex} className="h-1 rounded-full" style={{ backgroundColor: hex }} />
                 ))}
               </div>
-              <div className="mt-1 flex justify-between text-[10px] text-[#9AA2B5]">
+              <div className="mt-1 flex justify-between text-[10px] text-[#A1A1AA]">
                 <span>Highest risk</span>
                 <span>Baseline normal</span>
               </div>
@@ -287,7 +282,7 @@ export function ZoneTopologyMap({
           {selectedZone === "ALL" ? (
             <>
               <div>
-                <div className="mb-2 grid grid-cols-12 border-b border-white/8 pb-2 text-[11px] font-medium text-[#9AA2B5]">
+                <div className="mb-2 grid grid-cols-12 border-b border-white/8 pb-2 text-[11px] font-medium text-[#A1A1AA]">
                   <span className="col-span-5">IEC 62443 Zone</span>
                   <span className="col-span-3 inline-flex items-center gap-1">
                     Risk
@@ -307,18 +302,18 @@ export function ZoneTopologyMap({
                         onClick={() => setSelectedZone(z.zone)}
                         className="grid w-full grid-cols-12 items-center rounded-lg px-2 py-1 text-left text-xs transition hover:bg-white/5"
                       >
-                        <span className="col-span-5 flex items-center gap-2 truncate text-[#E4E8F0]">
+                        <span className="col-span-5 flex items-center gap-2 truncate text-[#E4E4E7]">
                           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} />
                           <span className="truncate">{z.short}</span>
                         </span>
                         <span
                           className="col-span-3 font-mono text-[10px] font-semibold uppercase"
-                          style={{ color: z.highestSeverity ? dotColor : "#9AA2B5" }}
+                          style={{ color: z.highestSeverity ? dotColor : "#A1A1AA" }}
                         >
                           {riskLbl}
                         </span>
-                        <span className="col-span-2 text-right font-mono text-[#E4E8F0]">{z.openIncidents}</span>
-                        <span className="col-span-2 text-right font-mono text-[#A3ABBD]">{share}%</span>
+                        <span className="col-span-2 text-right font-mono text-[#E4E4E7]">{z.openIncidents}</span>
+                        <span className="col-span-2 text-right font-mono text-[#A1A1AA]">{share}%</span>
                       </button>
                     );
                   })}
@@ -327,7 +322,7 @@ export function ZoneTopologyMap({
 
               <div className="mt-3 flex items-center justify-between rounded-lg border border-white/6 bg-[#0C0E14] px-3 py-2 text-[11px] text-[#7D8496]">
                 <span>{devices.length || 28} OT Assets Monitored</span>
-                <span className="font-mono text-[#FFEBB9]">SL-2 / SL-3</span>
+                <span className="font-mono text-[#E4E4E7]">SL-2 / SL-3</span>
               </div>
             </>
           ) : (
@@ -336,15 +331,15 @@ export function ZoneTopologyMap({
                 <div className="mb-2 flex items-center justify-between border-b border-white/8 pb-2">
                   <button
                     onClick={() => setSelectedZone("ALL")}
-                    className="inline-flex items-center gap-1 text-xs text-[#8E95A5] hover:text-[#F4F6FA]"
+                    className="inline-flex items-center gap-1 text-xs text-[#8E95A5] hover:text-[#FAFAFA]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     All zones
                   </button>
-                  <span className="font-mono text-[11px] text-[#FFEBB9]">{selectedMeta?.sl ?? "SL-2"}</span>
+                  <span className="font-mono text-[11px] text-[#E4E4E7]">{selectedMeta?.sl ?? "SL-2"}</span>
                 </div>
 
-                <div className="text-sm font-semibold text-[#F4F6FA]">{selectedMeta?.short}</div>
+                <div className="text-sm font-semibold text-[#FAFAFA]">{selectedMeta?.short}</div>
                 <div className="text-[11px] text-[#7D8496]">{selectedZone}</div>
 
                 <div className="mt-3 space-y-1.5">
@@ -354,10 +349,10 @@ export function ZoneTopologyMap({
                   {selectedDevices.map((d) => (
                     <div
                       key={d.id}
-                      className="flex items-center justify-between rounded-lg border border-white/6 bg-[#0D1017] px-2.5 py-1.5 text-xs"
+                      className="flex items-center justify-between rounded-lg border border-white/6 bg-[#111114] px-2.5 py-1.5 text-xs"
                     >
-                      <span className="truncate text-[#E4E8F0]">{d.name}</span>
-                      <span className="ml-2 shrink-0 font-mono text-[11px] text-[#FFEBB9]">{d.ip_address}</span>
+                      <span className="truncate text-[#E4E4E7]">{d.name}</span>
+                      <span className="ml-2 shrink-0 font-mono text-[11px] text-[#E4E4E7]">{d.ip_address}</span>
                     </div>
                   ))}
                 </div>
@@ -371,12 +366,12 @@ export function ZoneTopologyMap({
                       <button
                         key={inc.id}
                         onClick={() => onInspectIncident?.(inc.id)}
-                        className="flex w-full items-center justify-between rounded-md bg-[#F9103A]/10 px-2 py-1 text-left text-[11px] text-[#F4F6FA] hover:bg-[#F9103A]/20"
+                        className="flex w-full items-center justify-between rounded-md bg-[#EF4444]/10 px-2 py-1 text-left text-[11px] text-[#FAFAFA] hover:bg-[#EF4444]/20"
                       >
                         <span className="truncate">
                           #{inc.id} {inc.attack_type}
                         </span>
-                        <span className="ml-2 shrink-0 font-mono text-[#F96246]">{inc.mitre_id}</span>
+                        <span className="ml-2 shrink-0 font-mono text-[#E4E4E7]">{inc.mitre_id}</span>
                       </button>
                     ))}
                   </div>
@@ -385,7 +380,7 @@ export function ZoneTopologyMap({
 
               <button
                 onClick={() => onOpenZoneAssets?.(selectedZone)}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-[#F4F6FA] transition hover:border-[#F96246]/50 hover:bg-white/10"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-[#FAFAFA] transition hover:border-white/25 hover:bg-white/10"
               >
                 Filter in OT Assets
                 <ArrowUpRight className="h-3.5 w-3.5" />

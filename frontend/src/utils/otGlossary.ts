@@ -198,11 +198,11 @@ export function computeActionPriority(
 export function actionPriorityBadgeClass(priority: ActionPriority): string {
   switch (priority) {
     case "NOW":
-      return "border-[#F9103A]/55 bg-[#F9103A]/18 text-[#FFD6DE]";
+      return "border-[#EF4444]/45 bg-[#EF4444]/15 text-[#FCA5A5]";
     case "NEXT":
-      return "border-[#EAB308]/45 bg-[#EAB308]/14 text-[#FEF08A]";
+      return "border-[#EAB308]/40 bg-[#EAB308]/12 text-[#FDE047]";
     default:
-      return "border-white/15 bg-white/6 text-[#C5CBD8]";
+      return "border-white/12 bg-white/[0.04] text-[#A1A1AA]";
   }
 }
 

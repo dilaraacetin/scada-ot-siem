@@ -50,7 +50,7 @@ export const DETECTION_SOURCE_BADGES: Record<string, { text: string; cls: string
   },
   CONDUIT: {
     text: "IEC 62443 Conduit Violation",
-    cls: "border-[#F9103A]/50 bg-[#F9103A]/15 text-[#FFD6DE]",
+    cls: "border-[#EF4444]/50 bg-[#EF4444]/15 text-[#FCA5A5]",
   },
   RULE: {
     text: "Signature Rule",
@@ -58,7 +58,7 @@ export const DETECTION_SOURCE_BADGES: Record<string, { text: string; cls: string
   },
   ML: {
     text: "ML Anomaly",
-    cls: "border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#E0F2FE]",
+    cls: "border-white/20 bg-white/[0.08] text-[#FAFAFA]",
   },
 };
 

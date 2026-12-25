@@ -35,13 +35,13 @@ export function buildWsUrl(apiBase: string, apiKey: string, loc?: { protocol: st
 export function severityBadgeClass(sev: string): string {
   switch (sev.toUpperCase()) {
     case "CRITICAL":
-      return "bg-[#F9103A]/20 text-[#F9103A] border-[#F9103A]/45";
+      return "bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/40";
     case "HIGH":
-      return "bg-[#F96246]/20 text-[#F96246] border-[#F96246]/45";
+      return "bg-[#EAB308]/14 text-[#FDE047] border-[#EAB308]/35";
     case "MEDIUM":
-      return "bg-[#FFEBB9]/15 text-[#FFEBB9] border-[#FFEBB9]/35";
+      return "bg-white/[0.06] text-[#E4E4E7] border-white/15";
     default:
-      return "bg-white/5 text-[#C5CBD8] border-white/15";
+      return "bg-white/[0.03] text-[#A1A1AA] border-white/10";
   }
 }
 

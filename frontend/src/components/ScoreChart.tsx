@@ -29,7 +29,7 @@ interface ChartRow {
 export function ScoreChart({ scores, threshold, onAlertClick }: Props) {
   if (!scores.length) {
     return (
-      <div className="flex h-64 items-center justify-center rounded-lg border border-white/5 bg-[#0C0E14] text-xs text-[#7D8496]">
+      <div className="flex h-64 items-center justify-center rounded-lg border border-white/[0.06] bg-[#09090B] text-xs text-[#71717A]">
         Waiting for live telemetry windows...
       </div>
     );
@@ -48,41 +48,46 @@ export function ScoreChart({ scores, threshold, onAlertClick }: Props) {
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 10, right: 12, left: -10, bottom: 0 }}>
           <defs>
-            <linearGradient id="scoreCrimsonArea" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#F9103A" stopOpacity={0.28} />
-              <stop offset="55%" stopColor="#F96246" stopOpacity={0.08} />
-              <stop offset="100%" stopColor="#090B11" stopOpacity={0} />
+            <linearGradient id="scoreSlateArea" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#94A3B8" stopOpacity={0.22} />
+              <stop offset="65%" stopColor="#94A3B8" stopOpacity={0.05} />
+              <stop offset="100%" stopColor="#09090B" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 4" vertical={true} horizontal={false} stroke="rgba(244,246,250,0.07)" />
+          <CartesianGrid
+            strokeDasharray="3 4"
+            vertical={true}
+            horizontal={false}
+            stroke="rgba(255,255,255,0.06)"
+          />
           <XAxis
             dataKey="time"
-            stroke="#5D6475"
+            stroke="#71717A"
             fontSize={10}
             tickLine={false}
-            axisLine={{ stroke: "rgba(244,246,250,0.08)" }}
+            axisLine={{ stroke: "rgba(255,255,255,0.08)" }}
             minTickGap={28}
           />
-          <YAxis stroke="#5D6475" fontSize={10} tickLine={false} axisLine={false} width={44} />
+          <YAxis stroke="#71717A" fontSize={10} tickLine={false} axisLine={false} width={44} />
           <Tooltip
             contentStyle={{
-              backgroundColor: "#0D1017",
-              border: "1px solid rgba(244,246,250,0.12)",
+              backgroundColor: "#111114",
+              border: "1px solid rgba(255,255,255,0.12)",
               borderRadius: "10px",
               fontSize: "12px",
-              color: "#F4F6FA",
+              color: "#FAFAFA",
             }}
           />
           {threshold !== null && (
             <ReferenceLine
               y={threshold}
-              stroke="#FFEBB9"
-              strokeOpacity={0.75}
-              strokeDasharray="5 5"
-              strokeWidth={1.5}
+              stroke="#A1A1AA"
+              strokeOpacity={0.7}
+              strokeDasharray="4 4"
+              strokeWidth={1.25}
               label={{
                 value: `Threshold ${threshold.toFixed(2)}`,
-                fill: "#FFEBB9",
+                fill: "#A1A1AA",
                 fontSize: 10,
                 position: "insideTopRight",
               }}
@@ -91,9 +96,9 @@ export function ScoreChart({ scores, threshold, onAlertClick }: Props) {
           <Area
             type="monotone"
             dataKey="score"
-            stroke="#F96246"
-            strokeWidth={1.8}
-            fill="url(#scoreCrimsonArea)"
+            stroke="#94A3B8"
+            strokeWidth={1.75}
+            fill="url(#scoreSlateArea)"
             dot={false}
             isAnimationActive={false}
             name="Anomaly Score"
@@ -119,9 +124,9 @@ export function ScoreChart({ scores, threshold, onAlertClick }: Props) {
                   key={`alert-${index}`}
                   cx={cx}
                   cy={cy}
-                  r={5}
-                  fill="#F9103A"
-                  stroke="#FFEBB9"
+                  r={4.5}
+                  fill="#EF4444"
+                  stroke="#FAFAFA"
                   strokeWidth={1.5}
                   className={payload?.incidentId ? "cursor-pointer" : ""}
                   onClick={() => {

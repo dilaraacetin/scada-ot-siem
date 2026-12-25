@@ -16,10 +16,10 @@ describe("SOC API client helpers", () => {
   });
 
   it("maps severity levels to distinct visual classes", () => {
-    expect(severityBadgeClass("CRITICAL")).toContain("#F9103A");
-    expect(severityBadgeClass("HIGH")).toContain("#F96246");
-    expect(severityBadgeClass("MEDIUM")).toContain("#FFEBB9");
-    expect(severityBadgeClass("LOW")).toContain("white/5");
+    expect(severityBadgeClass("CRITICAL")).toContain("#EF4444");
+    expect(severityBadgeClass("HIGH")).toContain("#EAB308");
+    expect(severityBadgeClass("MEDIUM")).toContain("white/[0.06]");
+    expect(severityBadgeClass("LOW")).toContain("white/[0.03]");
   });
 
   it("sends X-API-Key header and extracts FastAPI error details", async () => {

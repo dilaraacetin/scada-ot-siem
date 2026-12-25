@@ -117,33 +117,33 @@ export function XaiPanel({
     <div className="space-y-3.5">
       {/* Plain-English Takeaway Card + Score/Threshold Ratio + Spread Notice */}
       {showSummary && (primary || xai.summary) && (
-        <div className="rounded-xl border border-[#F96246]/35 bg-gradient-to-r from-[#F9103A]/10 via-[#F96246]/6 to-transparent p-4">
+        <div className="rounded-xl border border-white/18 bg-gradient-to-r from-[#EF4444]/10 via-[#D4D4D8]/6 to-transparent p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex items-start gap-2.5">
-              <Activity className="mt-0.5 h-4 w-4 shrink-0 text-[#F96246]" />
+              <Activity className="mt-0.5 h-4 w-4 shrink-0 text-[#E4E4E7]" />
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#FFEBB9]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#E4E4E7]">
                   Model XAI Root Cause (Top Neural Signal)
                 </div>
-                <p className="mt-1 text-sm font-medium leading-snug text-[#F4F6FA]">
+                <p className="mt-1 text-sm font-medium leading-snug text-[#FAFAFA]">
                   {primary ? buildPlainHeadline(primary) : xai.summary}
                 </p>
               </div>
             </div>
 
             {peakScore !== undefined && (
-              <div className="shrink-0 rounded-lg border border-white/12 bg-[#0C0E15]/90 px-3 py-1.5 text-right font-mono">
-                <div className="text-[11px] text-[#A3ABBD]">
-                  Score <span className="font-semibold text-[#F4F6FA]">{peakScore.toFixed(3)}</span>
+              <div className="shrink-0 rounded-lg border border-white/12 bg-[#0C0C0F]/90 px-3 py-1.5 text-right font-mono">
+                <div className="text-[11px] text-[#A1A1AA]">
+                  Score <span className="font-semibold text-[#FAFAFA]">{peakScore.toFixed(3)}</span>
                   {threshold ? (
                     <>
                       {" "}
-                      / <span className="text-[#FFEBB9]">{threshold.toFixed(3)}</span>
+                      / <span className="text-[#E4E4E7]">{threshold.toFixed(3)}</span>
                     </>
                   ) : null}
                 </div>
                 {scoreRatio !== null && (
-                  <div className="text-[11px] font-semibold text-[#F96246]">
+                  <div className="text-[11px] font-semibold text-[#E4E4E7]">
                     {scoreRatio.toFixed(2)}× threshold
                   </div>
                 )}
@@ -152,8 +152,8 @@ export function XaiPanel({
           </div>
 
           {isHistoricalModel && incidentModel && activeModel && (
-            <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-1.5 text-xs text-[#E0F2FE]">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+            <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-white/18 bg-[#FAFAFA]/10 px-3 py-1.5 text-xs text-[#FAFAFA]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#E4E4E7]" />
               <span>
                 <strong>Historical detector ({incidentModel.toUpperCase()}):</strong> This incident was captured while{" "}
                 <span className="font-mono">{incidentModel.toUpperCase()}</span> was active (current engine:{" "}
@@ -164,7 +164,7 @@ export function XaiPanel({
           )}
 
           {ruleModelMismatch && primary && incidentAttackType && (
-            <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#EAB308]/30 bg-[#EAB308]/10 px-3 py-1.5 text-xs text-[#FFEBB9]">
+            <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#EAB308]/30 bg-[#EAB308]/10 px-3 py-1.5 text-xs text-[#E4E4E7]">
               <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#EAB308]" />
               <span>
                 <strong>Rule vs. Peak Model Signal:</strong> Incident classification{" "}
@@ -175,8 +175,8 @@ export function XaiPanel({
           )}
 
           {spreadNotice && (
-            <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-white/8 bg-[#0B0D14]/80 px-3 py-1.5 text-xs text-[#C5CBD8]">
-              <Layers className="h-3.5 w-3.5 shrink-0 text-[#FFEBB9]" />
+            <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-white/8 bg-[#0C0C0F]/80 px-3 py-1.5 text-xs text-[#D4D4D8]">
+              <Layers className="h-3.5 w-3.5 shrink-0 text-[#E4E4E7]" />
               <span>{spreadNotice.text}</span>
             </div>
           )}
@@ -186,7 +186,7 @@ export function XaiPanel({
       {/* Ensemble Voting Breakdown */}
       {showTechnical && ensembleVotes && ensembleRatios && (
         <div className="siem-card-soft flex flex-wrap items-center justify-between gap-2 p-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#FFEBB9]">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#E4E4E7]">
             Ensemble Consensus ({xai.model_context?.ensemble_vote_count ?? 0}/3 Models Agreed)
           </span>
           <div className="flex flex-wrap gap-2">
@@ -197,8 +197,8 @@ export function XaiPanel({
                   key={m}
                   className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
                     voted
-                      ? "border-[#F9103A]/50 bg-[#F9103A]/15 text-[#FFEBB9]"
-                      : "border-white/12 bg-white/5 text-[#A3ABBD]"
+                      ? "border-[#EF4444]/50 bg-[#EF4444]/15 text-[#E4E4E7]"
+                      : "border-white/12 bg-white/5 text-[#A1A1AA]"
                   }`}
                 >
                   {m.toUpperCase()} {ratio.toFixed(2)}× {voted ? "●" : "○"}
@@ -214,14 +214,14 @@ export function XaiPanel({
         <div className="siem-card-soft p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#C5CBD8]">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#D4D4D8]">
                 Top Deviating Channels (Relative to Baseline)
               </h4>
-              <p className="mt-0.5 text-[11px] text-[#9AA2B5]">
+              <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
                 Normalized by baseline multiple (log scale) so low-count metrics like open ports remain visible beside packet counters.
               </p>
             </div>
-            <span className="font-mono text-[11px] text-[#A3ABBD]">Top {rows.length} channels</span>
+            <span className="font-mono text-[11px] text-[#A1A1AA]">Top {rows.length} channels</span>
           </div>
 
           <div className="space-y-3">
@@ -229,28 +229,28 @@ export function XaiPanel({
               const barPct = Math.max(12, Math.min(100, Math.round((logMag / maxLogMag) * 100)));
               const barColor =
                 mult.multiple >= 8 || mult.direction === "new"
-                  ? "linear-gradient(90deg, #F96246 0%, #F9103A 100%)"
+                  ? "linear-gradient(90deg, #D4D4D8 0%, #EF4444 100%)"
                   : mult.multiple >= 2.5
-                    ? "linear-gradient(90deg, #EAB308 0%, #F96246 100%)"
-                    : "linear-gradient(90deg, #64748B 0%, #FFEBB9 100%)";
+                    ? "linear-gradient(90deg, #EAB308 0%, #D4D4D8 100%)"
+                    : "linear-gradient(90deg, #64748B 0%, #E4E4E7 100%)";
 
               return (
                 <div
                   key={`${f.channel}-${idx}`}
-                  className="rounded-lg border border-white/6 bg-[#0B0D14] p-2.5"
+                  className="rounded-lg border border-white/6 bg-[#0C0C0F] p-2.5"
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="text-xs font-medium text-[#F4F6FA]">{f.device_name}</span>
-                      <span className="ml-1.5 rounded bg-white/6 px-1.5 py-0.5 text-[10px] text-[#A3ABBD]">
+                      <span className="text-xs font-medium text-[#FAFAFA]">{f.device_name}</span>
+                      <span className="ml-1.5 rounded bg-white/6 px-1.5 py-0.5 text-[10px] text-[#A1A1AA]">
                         {formatZoneShort(f.zone)}
                       </span>
-                      <span className="ml-2 text-xs text-[#FFEBB9]">{meta.label}</span>
-                      <span className="ml-1 font-mono text-[10px] text-[#9AA2B5]">({f.feature})</span>
+                      <span className="ml-2 text-xs text-[#E4E4E7]">{meta.label}</span>
+                      <span className="ml-1 font-mono text-[10px] text-[#A1A1AA]">({f.feature})</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs">
-                      <span className="font-semibold text-[#F96246]">{mult.display}</span>
-                      <span className="text-[11px] text-[#A3ABBD]">{f.contribution_pct.toFixed(1)}% share</span>
+                      <span className="font-semibold text-[#E4E4E7]">{mult.display}</span>
+                      <span className="text-[11px] text-[#A1A1AA]">{f.contribution_pct.toFixed(1)}% share</span>
                     </div>
                   </div>
 
@@ -262,10 +262,10 @@ export function XaiPanel({
                       />
                     </div>
                     <div className="w-44 shrink-0 text-right font-mono text-[11px]">
-                      <span className="text-[#F4F6FA]">{fmtVal(f.observed)}</span>
-                      <span className="text-[#9AA2B5]"> obs / </span>
-                      <span className="text-[#FFEBB9]">{fmtVal(f.expected)}</span>
-                      <span className="text-[#9AA2B5]"> exp{meta.unit ? ` ${meta.unit}` : ""}</span>
+                      <span className="text-[#FAFAFA]">{fmtVal(f.observed)}</span>
+                      <span className="text-[#A1A1AA]"> obs / </span>
+                      <span className="text-[#E4E4E7]">{fmtVal(f.expected)}</span>
+                      <span className="text-[#A1A1AA]"> exp{meta.unit ? ` ${meta.unit}` : ""}</span>
                     </div>
                   </div>
                 </div>
@@ -278,19 +278,19 @@ export function XaiPanel({
       {/* GDN Peer Graph Correlations */}
       {showTechnical && neighbors.length > 0 && (
         <div className="siem-card-soft p-3.5">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#C5CBD8]">
-            <Network className="h-3.5 w-3.5 text-[#F96246]" />
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#D4D4D8]">
+            <Network className="h-3.5 w-3.5 text-[#E4E4E7]" />
             GDN Learned Peer Correlations
           </div>
           <div className="flex flex-wrap gap-2">
             {neighbors.map((n) => (
               <span
                 key={n.channel}
-                className="rounded-full border border-[#F96246]/30 bg-[#F96246]/10 px-3 py-1 text-xs text-[#FFEBB9]"
+                className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-xs text-[#E4E4E7]"
               >
                 {n.device_name} ·{" "}
-                <span className="text-[#F4F6FA]">{getFeatureMeta(n.feature).label}</span>{" "}
-                <span className="font-mono text-[#F96246]">({n.similarity.toFixed(2)})</span>
+                <span className="text-[#FAFAFA]">{getFeatureMeta(n.feature).label}</span>{" "}
+                <span className="font-mono text-[#E4E4E7]">({n.similarity.toFixed(2)})</span>
               </span>
             ))}
           </div>

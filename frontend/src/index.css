@@ -1,15 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --siem-crimson: #F9103A;
-  --siem-coral: #F96246;
-  --siem-cream: #FFEBB9;
-  --siem-bg: #090B11;
-  --siem-surface: #101218;
-  --siem-surface-2: #151821;
-  --siem-text: #F4F6FA;
-  --siem-muted: #9BA3B6;
-  --siem-border: rgba(244, 246, 250, 0.10);
+  --siem-bg: #09090B;
+  --siem-rail: #0C0C0F;
+  --siem-surface: #111114;
+  --siem-surface-2: #18181B;
+  --siem-text: #FAFAFA;
+  --siem-secondary: #A1A1AA;
+  --siem-muted: #71717A;
+  --siem-accent: #E4E4E7;
+  --siem-border: rgba(255, 255, 255, 0.09);
+  --siem-border-soft: rgba(255, 255, 255, 0.06);
+  --siem-critical: #EF4444;
+  --siem-warning: #EAB308;
+  --siem-healthy: #22C55E;
 }
 
 @layer base {
@@ -17,6 +21,12 @@
     background-color: var(--siem-bg);
     color: var(--siem-text);
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   ::-webkit-scrollbar {
@@ -24,25 +34,47 @@
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: #090B11;
+    background: var(--siem-bg);
   }
   ::-webkit-scrollbar-thumb {
-    background: #232734;
+    background: #27272A;
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #363C4E;
+    background: #3F3F46;
   }
 }
 
 .siem-card {
-  background: linear-gradient(180deg, rgba(21, 24, 33, 0.92) 0%, rgba(14, 16, 23, 0.96) 100%);
+  background: var(--siem-surface);
   border: 1px solid var(--siem-border);
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .siem-card-soft {
-  background: rgba(16, 18, 25, 0.85);
-  border: 1px solid rgba(244, 246, 250, 0.06);
+  background: rgba(9, 9, 11, 0.72);
+  border: 1px solid var(--siem-border-soft);
+  border-radius: 10px;
+}
+
+.siem-kpi-strip {
+  background: var(--siem-surface);
+  border: 1px solid var(--siem-border);
   border-radius: 12px;
+}
+
+@keyframes pulseBar {
+  0%, 100% {
+    transform: scaleY(0.45);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.siem-pulse-bar {
+  transform-origin: bottom;
+  animation: pulseBar 1.4s ease-in-out infinite;
 }
