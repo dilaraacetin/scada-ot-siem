@@ -6,6 +6,20 @@ It combines **Hybrid Detection** (deterministic OT signatures + IEC 62443 zone-t
 
 ---
 
+## SOC Operations Console
+
+![SCADA OT-SIEM Security Overview](docs/screenshots/overview.png)
+
+| Incident Triage, Attack Chains & CVE Enrichment | Siemens ProductCERT / OT Firmware CVEs |
+| :---: | :---: |
+| ![Incident Triage Queue and Attack Chains](docs/screenshots/incidents-triage.png) | ![OT Infrastructure Vulnerabilities](docs/screenshots/infrastructure-cves.png) |
+
+| Detection Lab — 10-Seed Reproducible ML Benchmarks (95% CI) |
+| :---: |
+| ![Detection Lab Model Benchmarks](docs/screenshots/detection-lab-benchmarks.png) |
+
+---
+
 ## System Architecture
 
 ```text
@@ -109,9 +123,9 @@ pytest -v
 # Re-run 10-seed benchmark sweep (writes backend/artifacts/benchmark_summary.json)
 python -m app.ml.sweep --seed 101 --n-seeds 10
 
-# Frontend typecheck, 13 unit tests & production build
+# Frontend lint, typecheck, 18 unit tests & production build
 cd ../frontend
-npm run typecheck && npm test && npm run build
+npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 Default development API keys (see [`.env.example`](.env.example); override via `OT_SIEM_ADMIN_API_KEY` / `OT_SIEM_ANALYST_API_KEY` — REST endpoints accept keys strictly via the `X-API-Key` header):
